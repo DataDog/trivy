@@ -1652,6 +1652,43 @@ func Test_dpkgAnalyzer_Analyze(t *testing.T) {
 				SystemInstalledFiles: []string{"/usr/bin/apt"},
 			},
 		},
+		{
+			name:  "md5sums written by other tools",
+			txtar: "testdata/md5sums-malformed.txtar",
+			want: &analyzer.AnalysisResult{
+				PackageInfos: []types.PackageInfo{
+					{
+						FilePath: "var/lib/dpkg/status",
+						Packages: types.Packages{
+							{
+								ID:         "tool@1.0-1",
+								Name:       "tool",
+								Version:    "1.0",
+								Release:    "1",
+								Arch:       "amd64",
+								Repository: types.PackageRepository{Class: types.RepositoryClassOfficial},
+								SrcName:    "tool",
+								SrcVersion: "1.0",
+								SrcRelease: "1",
+								Maintainer: "Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>",
+								InstalledFiles: []string{
+									"/usr/bin/tool",
+									"/usr/lib/tool/dotted.so",
+									"/usr/lib/tool/one-space.so",
+									"/usr/share/tool/with space.txt",
+								},
+							},
+						},
+					},
+				},
+				SystemInstalledFiles: []string{
+					"/usr/bin/tool",
+					"/usr/lib/tool/dotted.so",
+					"/usr/lib/tool/one-space.so",
+					"/usr/share/tool/with space.txt",
+				},
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
