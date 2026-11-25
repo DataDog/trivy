@@ -236,6 +236,39 @@ func Test_rpmPkgAnalyzer_listPkgs(t *testing.T) {
 			},
 		},
 		{
+			name: "third-party package",
+			mock: mock{
+				packages: []*rpmdb.PackageInfo{
+					{
+						Name:       "datadog-agent",
+						Version:    "7.86.0",
+						Release:    "1",
+						Arch:       "x86_64",
+						SourceRpm:  "datadog-agent-7.86.0-1.src.rpm",
+						DirNames:   []string{"/opt/datadog-agent/bin/agent/"},
+						DirIndexes: []int32{0},
+						BaseNames:  []string{"agent"},
+						Vendor:     "Datadog <package@datadoghq.com>",
+					},
+				},
+			},
+			wantPkgs: types.Packages{
+				{
+					ID:             "datadog-agent@7.86.0-1.x86_64",
+					Name:           "datadog-agent",
+					Version:        "7.86.0",
+					Release:        "1",
+					Arch:           "x86_64",
+					SrcName:        "datadog-agent",
+					SrcVersion:     "7.86.0",
+					SrcRelease:     "1",
+					Maintainer:     "Datadog <package@datadoghq.com>",
+					Repository:     types.PackageRepository{Class: types.RepositoryClassThirdParty},
+					InstalledFiles: []string{"/opt/datadog-agent/bin/agent/agent"},
+				},
+			},
+		},
+		{
 			name: "invalid source rpm",
 			mock: mock{
 				packages: []*rpmdb.PackageInfo{
