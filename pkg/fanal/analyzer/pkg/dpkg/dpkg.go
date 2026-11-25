@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net/textproto"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -41,7 +42,7 @@ func newDpkgAnalyzer(_ analyzer.AnalyzerOptions) (analyzer.PostAnalyzer, error) 
 }
 
 const (
-	analyzerVersion = 8
+	analyzerVersion = 9
 
 	statusFile    = "var/lib/dpkg/status"
 	statusDir     = "var/lib/dpkg/status.d/"
@@ -236,11 +237,15 @@ func (a dpkgAnalyzer) parseDpkgMd5sums(scanner *bufio.Scanner) ([]string, error)
 		// md5sums file use the following format:
 		// <digest>  <filepath> (2 spaces)
 		// cf. https://man7.org/linux/man-pages/man5/deb-md5sums.5.html
-		_, file, ok := strings.Cut(current, "  ")
-		if !ok {
-			return nil, xerrors.Errorf("invalid md5sums line format: %s", current)
+		// Some packaging tools write one space. A line without a path is
+		// skipped, so that one bad line leaves the files of the others.
+		_, file, ok := strings.Cut(current, " ")
+		file = strings.TrimLeft(file, " ")
+		if !ok || file == "" {
+			a.logger.Debug("Skipping an invalid md5sums line", log.String("line", current))
+			continue
 		}
-		installedFiles = append(installedFiles, "/"+file) // md5sums files don't contain leading slash
+		installedFiles = append(installedFiles, path.Clean("/"+file)) // md5sums files don't contain leading slash
 	}
 
 	if err := scanner.Err(); err != nil {

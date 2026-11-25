@@ -1,0 +1,18 @@
+Test data for md5sums files written by tools other than dpkg.
+
+-- var/lib/dpkg/status --
+Package: tool
+Status: install ok installed
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 1.0-1
+Description: a package built by another tool
+
+-- var/lib/dpkg/info/tool.md5sums --
+25de5fcdc3c8ebd9c9f599fb7a899b40  usr/bin/tool
+5bf0e62990e0b668830ceb2c8615b497 usr/lib/tool/one-space.so
+de1096fbccdc14324196fc6829324ebc  ./usr/lib/tool/dotted.so
+fd2fab77cf4da2288c11a4de2c0c7fe0  usr/share/tool/with space.txt
+020511595e8fb6a77b29032b3ec4ab10
+
+5386c77b19064999a340c62ec50b9307   
