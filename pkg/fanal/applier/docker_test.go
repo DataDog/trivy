@@ -1827,6 +1827,53 @@ func TestApplyLayers(t *testing.T) {
 
 // TestApplyLayersLibraryLayer checks that a library gets the first layer
 // holding it at its file path, in any application at that path.
+func TestApplyLayersMultiArch(t *testing.T) {
+	layers := []types.BlobInfo{
+		{
+			SchemaVersion: 2,
+			DiffID:        "sha256:a187dde48cd289ac374ad8539930628314bc581a481cdb41409c9289419ddb72",
+			OS: types.OS{
+				Family: "redhat",
+				Name:   "9.5",
+			},
+			PackageInfos: []types.PackageInfo{
+				{
+					FilePath: "var/lib/rpm/rpmdb.sqlite",
+					Packages: types.Packages{
+						{
+							ID:             "glibc@2.34-125.el9_5.1.x86_64",
+							Name:           "glibc",
+							Version:        "2.34",
+							Release:        "125.el9_5.1",
+							Arch:           "x86_64",
+							InstalledFiles: []string{"/usr/lib64/libc.so.6"},
+						},
+						{
+							ID:             "glibc@2.34-125.el9_5.1.i686",
+							Name:           "glibc",
+							Version:        "2.34",
+							Release:        "125.el9_5.1",
+							Arch:           "i686",
+							InstalledFiles: []string{"/usr/lib/libc.so.6"},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	got := applier.ApplyLayers(layers)
+	files := make(map[string][]string)
+	for _, pkg := range got.Packages {
+		files[pkg.Name+"."+pkg.Arch] = pkg.InstalledFiles
+	}
+	want := map[string][]string{
+		"glibc.x86_64": {"/usr/lib64/libc.so.6"},
+		"glibc.i686":   {"/usr/lib/libc.so.6"},
+	}
+	assert.Equal(t, want, files)
+}
+
 func TestApplyLayersLibraryLayer(t *testing.T) {
 	layers := []types.BlobInfo{
 		{
