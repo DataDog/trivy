@@ -3,8 +3,8 @@ package rpm
 import (
 	"errors"
 	"os"
-	"strings"
 	"testing"
+	"testing/fstest"
 
 	rpmdb "github.com/knqyf263/go-rpmdb/pkg"
 	"github.com/samber/lo"
@@ -27,41 +27,47 @@ func (m *mockRPMDB) ListPackages() ([]*rpmdb.PackageInfo, error) {
 	return m.packages, nil
 }
 
-func Test_rpmPkgAnalyzer_Analyze(t *testing.T) {
+func Test_rpmPkgAnalyzer_PostAnalyze(t *testing.T) {
+	valid, err := os.ReadFile("testdata/valid")
+	require.NoError(t, err)
 	tests := []struct {
-		name    string
-		input   analyzer.AnalysisInput
-		want    int
-		wantErr string
+		name string
+		fsys fstest.MapFS
+		want []string // the databases the packages come from
 	}{
 		{
 			name: "valid",
-			input: analyzer.AnalysisInput{
-				FilePath: "testdata/valid",
-				Content:  lo.Must(os.Open("testdata/valid")),
-			},
-			want: 1,
+			fsys: fstest.MapFS{"var/lib/rpm/Packages": {Data: valid}},
+			want: []string{"var/lib/rpm/Packages"},
 		},
 		{
 			name: "broken",
-			input: analyzer.AnalysisInput{
-				FilePath: "testdata/valid",
-				Content:  strings.NewReader("broken"),
+			fsys: fstest.MapFS{"var/lib/rpm/Packages": {Data: []byte("broken")}},
+		},
+		{
+			name: "broken next to valid",
+			fsys: fstest.MapFS{
+				"usr/lib/sysimage/rpm/Packages": {Data: valid},
+				"var/lib/rpm/Packages":          {Data: []byte("broken")},
 			},
-			want:    0,
-			wantErr: "unexpected EOF",
+			want: []string{"usr/lib/sysimage/rpm/Packages"},
+		},
+		{
+			name: "none",
+			fsys: fstest.MapFS{},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			a := rpmPkgAnalyzer{}
-			got, err := a.Analyze(t.Context(), tt.input)
-			if tt.wantErr != "" {
-				assert.ErrorContains(t, err, tt.wantErr)
-				return
-			}
+			got, err := a.PostAnalyze(t.Context(), analyzer.PostAnalysisInput{FS: tt.fsys})
 			require.NoError(t, err)
-			assert.Len(t, got.PackageInfos, tt.want)
+			var from []string
+			for _, info := range got.PackageInfos {
+				assert.NotEmpty(t, info.Packages)
+				from = append(from, info.FilePath)
+			}
+			assert.Equal(t, tt.want, from)
 		})
 	}
 }
@@ -333,6 +339,13 @@ func Test_rpmPkgAnalyzer_Required(t *testing.T) {
 		{filePath: "usr/share/rpm/Packages.db", want: true},
 		{filePath: "usr/share/rpm/rpmdb.sqlite", want: true},
 		{filePath: "usr/share/rpm/macros", want: false},
+		// The write-ahead log of each SQLite database, which holds the
+		// transactions rpm commits until a checkpoint.
+		{filePath: "usr/lib/sysimage/rpm/rpmdb.sqlite-wal", want: true},
+		{filePath: "var/lib/rpm/rpmdb.sqlite-wal", want: true},
+		{filePath: "usr/share/rpm/rpmdb.sqlite-wal", want: true},
+		{filePath: "var/lib/rpm/Packages-wal", want: false},
+		{filePath: "var/lib/rpm/rpmdb.sqlite-shm", want: false},
 	}
 	a := rpmPkgAnalyzer{}
 	for _, tt := range tests {
