@@ -39,7 +39,7 @@ type History struct {
 func findPackage(e ftypes.Package, s []ftypes.Package) *ftypes.Package {
 	for i := range s {
 		a := &s[i] // do not range by value to avoid heap allocations
-		if a.Name == e.Name && a.Version == e.Version && a.Release == e.Release {
+		if a.Name == e.Name && a.Version == e.Version && a.Release == e.Release && a.Arch == e.Arch {
 			return a
 		}
 	}
