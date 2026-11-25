@@ -102,6 +102,35 @@ func Test_packagingAnalyzer_Analyze(t *testing.T) {
 			},
 		},
 		{
+			name: "wheel with RECORD",
+			dir:  "testdata/record-dist",
+			want: &analyzer.AnalysisResult{
+				Applications: []types.Application{
+					{
+						Type:     types.PythonPkg,
+						FilePath: "usr/lib/python3/site-packages/foo-1.0.dist-info/METADATA",
+						Packages: types.Packages{
+							{
+								Name:     "foo",
+								Version:  "1.0",
+								FilePath: "usr/lib/python3/site-packages/foo-1.0.dist-info/METADATA",
+								InstalledFiles: []string{
+									"/usr/lib/python3/site-packages/foo/__init__.py",
+									"/usr/lib/python3/site-packages/foo/a,b.py",
+									"/usr/lib/python3/site-packages/foo/__pycache__/__init__.cpython-312.pyc",
+									"/usr/lib/python3/site-packages/foo/_speedups.cpython-312-x86_64-linux-gnu.so",
+									"/usr/lib/python3/site-packages/foo-1.0.dist-info/METADATA",
+									"/usr/lib/python3/site-packages/foo-1.0.dist-info/RECORD",
+									"/usr/bin/foo",
+									"/opt/foo/plugin.py",
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		{
 			name: "license file in dist.info",
 			dir:  "testdata/license-file-dist",
 			want: &analyzer.AnalysisResult{
@@ -178,7 +207,7 @@ func Test_packagingAnalyzer_Required(t *testing.T) {
 		{
 			name:     "wheel RECORD",
 			filePath: "python3.8/site-packages/wrapt-1.12.1.dist-info/RECORD",
-			want:     false,
+			want:     true,
 		},
 		{
 			name:     "wheel WHEEL",
