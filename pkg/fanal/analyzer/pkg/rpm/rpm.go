@@ -2,8 +2,9 @@ package rpm
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,15 +19,20 @@ import (
 	"github.com/aquasecurity/trivy/pkg/fanal/analyzer"
 	"github.com/aquasecurity/trivy/pkg/fanal/types"
 	"github.com/aquasecurity/trivy/pkg/log"
-	xos "github.com/aquasecurity/trivy/pkg/x/os"
 	xstrings "github.com/aquasecurity/trivy/pkg/x/strings"
 )
 
 func init() {
-	analyzer.RegisterAnalyzer(newRPMPkgAnalyzer())
+	analyzer.RegisterPostAnalyzer(analyzer.TypeRpm, func(analyzer.AnalyzerOptions) (analyzer.PostAnalyzer, error) {
+		return newRPMPkgAnalyzer(), nil
+	})
 }
 
-const version = 4
+const version = 5
+
+// walSuffix ends the name of the write-ahead log SQLite keeps beside a
+// database, which holds the transactions rpm commits until a checkpoint.
+const walSuffix = "-wal"
 
 var (
 	requiredFiles = []string{
@@ -48,6 +54,12 @@ var (
 		"usr/share/rpm/Packages.db",
 		"usr/share/rpm/rpmdb.sqlite",
 	}
+
+	// staticPaths are the databases and the write-ahead logs of the SQLite
+	// ones.
+	staticPaths = append(slices.Clone(requiredFiles), lo.FilterMap(requiredFiles, func(p string, _ int) (string, bool) {
+		return p + walSuffix, strings.HasSuffix(p, ".sqlite")
+	})...)
 
 	errUnexpectedNameFormat = xerrors.New("unexpected name format")
 )
@@ -78,34 +90,43 @@ type RPMDB interface {
 	ListPackages() ([]*rpmdb.PackageInfo, error)
 }
 
-func (a rpmPkgAnalyzer) Analyze(ctx context.Context, input analyzer.AnalysisInput) (*analyzer.AnalysisResult, error) {
+// PostAnalyze lists the packages of each rpm database in input.FS, with the
+// transactions the write-ahead log of a SQLite one commits. A database that
+// fails to parse is logged and left out, so that the other analyzers still
+// run.
+func (a rpmPkgAnalyzer) PostAnalyze(ctx context.Context, input analyzer.PostAnalysisInput) (*analyzer.AnalysisResult, error) {
 	ctx = log.WithContextPrefix(ctx, "rpm")
-	parsedPkgs, installedFiles, err := a.parsePkgInfo(ctx, input.Content)
-	if err != nil {
-		return nil, xerrors.Errorf("failed to parse rpmdb: %w", err)
+	var result analyzer.AnalysisResult
+	for _, name := range requiredFiles {
+		pkgs, installedFiles, err := a.parseDatabase(ctx, input.FS, name)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			log.DebugContext(ctx, "Unable to parse the rpm database", log.FilePath(name), log.Err(err))
+			continue
+		}
+		result.PackageInfos = append(result.PackageInfos, types.PackageInfo{
+			FilePath: name,
+			Packages: pkgs,
+		})
+		result.SystemInstalledFiles = append(result.SystemInstalledFiles, installedFiles...)
 	}
-
-	return &analyzer.AnalysisResult{
-		PackageInfos: []types.PackageInfo{
-			{
-				FilePath: input.FilePath,
-				Packages: parsedPkgs,
-			},
-		},
-		SystemInstalledFiles: installedFiles,
-	}, nil
+	return &result, nil
 }
 
-func (a rpmPkgAnalyzer) parsePkgInfo(ctx context.Context, rc io.Reader) (types.Packages, []string, error) {
-	filePath, err := writeToTempFile(rc)
+// parseDatabase lists the packages of the rpm database name in fsys, and the
+// installed files of the vendor packages among them.
+func (a rpmPkgAnalyzer) parseDatabase(ctx context.Context, fsys fs.FS, name string) (types.Packages, []string, error) {
+	dir, path, err := copyDatabase(fsys, name)
 	if err != nil {
-		return nil, nil, xerrors.Errorf("temp file error: %w", err)
+		return nil, nil, err
 	}
-	defer os.RemoveAll(filepath.Dir(filePath)) // Remove the temp dir
+	defer os.RemoveAll(dir)
 
 	// rpm-python 4.11.3 rpm-4.11.3-35.el7.src.rpm
 	// Extract binary package names because RHSA refers to binary package names.
-	db, err := rpmdb.Open(filePath)
+	db, err := rpmdb.Open(path)
 	if err != nil {
 		return nil, nil, xerrors.Errorf("failed to open RPM DB: %w", err)
 	}
@@ -213,7 +234,7 @@ func (a rpmPkgAnalyzer) listPkgs(ctx context.Context, db RPMDB) (types.Packages,
 }
 
 func (a rpmPkgAnalyzer) Required(filePath string, _ os.FileInfo) bool {
-	return slices.Contains(requiredFiles, filePath)
+	return slices.Contains(staticPaths, filePath)
 }
 
 func (a rpmPkgAnalyzer) Type() analyzer.Type {
@@ -226,7 +247,7 @@ func (a rpmPkgAnalyzer) Version() int {
 
 // StaticPaths returns a list of static file paths to analyze
 func (a rpmPkgAnalyzer) StaticPaths() []string {
-	return requiredFiles
+	return staticPaths
 }
 
 // splitFileName returns a name, version, release, epoch, arch:
@@ -271,30 +292,6 @@ func packageProvidedByVendor(pkg *rpmdb.PackageInfo) bool {
 	}
 
 	return false
-}
-
-func writeToTempFile(rc io.Reader) (string, error) {
-	tmpDir, err := xos.MkdirTemp("", "rpmdb-")
-	if err != nil {
-		return "", xerrors.Errorf("failed to create a temp dir: %w", err)
-	}
-
-	filePath := filepath.Join(tmpDir, "Packages")
-	f, err := os.Create(filePath)
-	if err != nil {
-		return "", xerrors.Errorf("failed to create a package file: %w", err)
-	}
-
-	if _, err = io.Copy(f, rc); err != nil {
-		return "", xerrors.Errorf("failed to copy a package file: %w", err)
-	}
-
-	// The temp file must be closed before being opened as Berkeley DB.
-	if err = f.Close(); err != nil {
-		return "", xerrors.Errorf("failed to close a temp file: %w", err)
-	}
-
-	return filePath, nil
 }
 
 func consolidateDependencies(pkgs []types.Package, provides map[string]string) {
