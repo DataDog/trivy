@@ -28,3 +28,8 @@ Version: 1.6.3ubuntu0.1
 Depends: base-files (>= 7.2ubuntu5.6)
 Description: commandline package manager
 
+
+-- var/lib/dpkg/info/apt.md5sums --
+9fa3a9a6e5de3a7d6a1e4c6c37a8b9a5  usr/bin/apt
+-- var/lib/dpkg/info/docker-ce.md5sums --
+2c4c8b8c36c4b0c5f0e1a6a7d2f2a3b1  usr/bin/dockerd

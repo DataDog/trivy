@@ -41,7 +41,7 @@ func newDpkgAnalyzer(_ analyzer.AnalyzerOptions) (analyzer.PostAnalyzer, error) 
 }
 
 const (
-	analyzerVersion = 7
+	analyzerVersion = 8
 
 	statusFile    = "var/lib/dpkg/status"
 	statusDir     = "var/lib/dpkg/status.d/"
@@ -187,17 +187,18 @@ func (a dpkgAnalyzer) PostAnalyze(ctx context.Context, input analyzer.PostAnalys
 		return nil, xerrors.Errorf("dpkg walk error: %w", err)
 	}
 
-	// Map packages to their respective files.
-	// Third-party packages will NOT have their InstalledFiles populated to avoid filtering out
-	// language packages (npm, pip, etc.) installed by those third-party OS packages.
+	// Map packages to their respective files. The files of third-party
+	// packages stay out of SystemInstalledFiles, so that the application
+	// analyzers still report the language packages (npm, pip, etc.) those
+	// packages install.
 	for i, pkgInfo := range packageInfos {
 		for j, pkg := range pkgInfo.Packages {
 			installedFiles, found := packageFiles[pkg.Name]
 			if !found {
 				installedFiles = packageFiles[pkg.Name+":"+pkg.Arch]
 			}
+			packageInfos[i].Packages[j].InstalledFiles = installedFiles
 
-			// Skip InstalledFiles for third-party packages
 			if isThirdPartyPackage(pkg.Maintainer) {
 				a.logger.Debug("Third-party package detected",
 					log.String("package", pkg.Name),
@@ -211,7 +212,6 @@ func (a dpkgAnalyzer) PostAnalyze(ctx context.Context, input analyzer.PostAnalys
 			packageInfos[i].Packages[j].Repository = types.PackageRepository{
 				Class: types.RepositoryClassOfficial,
 			}
-			packageInfos[i].Packages[j].InstalledFiles = installedFiles
 			systemInstalledFiles = append(systemInstalledFiles, installedFiles...)
 		}
 	}
