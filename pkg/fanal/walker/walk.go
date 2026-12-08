@@ -7,7 +7,7 @@ import (
 	"github.com/aquasecurity/trivy/pkg/fanal/analyzer"
 )
 
-const defaultSizeThreshold = int64(100) << 20 // 100MB
+const defaultSizeThreshold = int64(1) << 20 // 1MiB
 
 var defaultSkipDirs = []string{
 	"**/.git",
