@@ -43,13 +43,15 @@ func (o *cachedFile) Open() (xio.ReadSeekCloserAt, error) {
 				o.err = xerrors.Errorf("failed to create the temp file: %w", err)
 				return
 			}
-
-			if _, err = io.Copy(f, o.reader); err != nil {
-				o.err = xerrors.Errorf("failed to copy: %w", err)
-				return
-			}
-
 			o.filePath = f.Name()
+
+			_, err = io.Copy(f, o.reader)
+			if cerr := f.Close(); err == nil {
+				err = cerr
+			}
+			if err != nil {
+				o.err = xerrors.Errorf("failed to copy: %w", err)
+			}
 		} else {
 			// size comes from the tar header or fs.FileInfo, so the buffer is allocated once.
 			b := make([]byte, max(o.size, 0))
