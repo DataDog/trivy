@@ -120,6 +120,44 @@ func TestAnalyzerGroup_DeferredAnalyzeOneFile(t *testing.T) {
 	assert.Equal(t, []types.Application{{Type: types.LangType(firstReader.typ), FilePath: "report/b"}}, result.Applications)
 }
 
+// On a merged /usr, the walk reaches under usr the files that dpkg lists
+// under bin and lib.
+func TestAnalyzerGroup_DeferredAnalyzeMergedUsr(t *testing.T) {
+	a, err := analyzer.NewAnalyzerGroup(analyzer.AnalyzerOptions{
+		Group:                     passGroup,
+		DeferApplicationAnalyzers: true,
+	})
+	require.NoError(t, err)
+	composite := linkFiles(t, map[string]string{
+		"usr/bin/ls":                         "ls",
+		"usr/lib/x86_64-linux-gnu/libc.so.6": "libc",
+		"usr/libexec/helper":                 "helper",
+		"usr/local/bin/app":                  "app",
+	})
+
+	firstReader.reset()
+	secondReader.reset()
+	result := &analyzer.AnalysisResult{SystemInstalledFiles: []string{
+		"/bin/ls",
+		"/lib/x86_64-linux-gnu/libc.so.6",
+		"/libexec/helper",
+	}}
+	require.NoError(t, a.DeferredAnalyze(t.Context(), composite, result, analyzer.AnalysisOptions{}))
+	assert.Equal(t, map[string]int{"usr/libexec/helper": 6, "usr/local/bin/app": 3}, firstReader.read)
+}
+
+func TestMergedUsrPaths(t *testing.T) {
+	got := analyzer.MergedUsrPaths([]string{
+		"/bin/ls",
+		"sbin/init",
+		"/lib64/ld-linux-x86-64.so.2",
+		"/lib",
+		"/libexec/helper",
+		"/usr/bin/cat",
+	})
+	assert.Equal(t, []string{"usr/bin/ls", "usr/sbin/init", "usr/lib64/ld-linux-x86-64.so.2"}, got)
+}
+
 func TestAnalyzerGroup_DeferredAnalyzeRoots(t *testing.T) {
 	a, err := analyzer.NewAnalyzerGroup(analyzer.AnalyzerOptions{
 		Group:                     passGroup,

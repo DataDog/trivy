@@ -2,6 +2,7 @@ package nodejs
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/aquasecurity/trivy/pkg/fanal/analyzer"
@@ -14,7 +15,7 @@ func init() {
 	handler.RegisterPostHandlerInit(types.SystemFileFilteringPostHandler, NewSystemFileFilteringPostHandler)
 }
 
-const version = 1
+const version = 2
 
 var defaultSystemFiles = []string{
 	// TODO: Google Distroless removes /var/lib/dpkg/info/*.list, so we cannot know which files are installed by dpkg.
@@ -32,8 +33,9 @@ func NewSystemFileFilteringPostHandler(artifact.Option) (handler.PostHandler, er
 
 // Handle removes files installed by OS package manager such as yum.
 func (h systemFileFilteringPostHandler) Handle(_ context.Context, result *analyzer.AnalysisResult, blob *types.BlobInfo) error {
-	systemFiles := make(map[string]struct{}, len(result.SystemInstalledFiles)+len(defaultSystemFiles))
-	for _, file := range append(result.SystemInstalledFiles, defaultSystemFiles...) {
+	files := slices.Concat(result.SystemInstalledFiles, analyzer.MergedUsrPaths(result.SystemInstalledFiles), defaultSystemFiles)
+	systemFiles := make(map[string]struct{}, len(files))
+	for _, file := range files {
 		// Trim leading slashes to be the same format as the path in container images.
 		systemFile := strings.TrimPrefix(file, "/")
 		// We should check the root filepath ("/") and ignore it.
