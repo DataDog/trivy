@@ -283,6 +283,21 @@ func (a Artifact) analyzeWithTraversal(ctx context.Context, root, relativePath s
 			return nil
 		}
 
+		// The post-analyzers open a file by its path and pass over it in
+		// silence when they cannot read it, so a file the walk cannot open
+		// goes to the error callback of the walk instead, and the callback's
+		// answer is ignored, as for the analyzers.
+		if cb := a.artifactOption.WalkerOption.ErrorCallback; cb != nil {
+			f, err := opener()
+			if errors.Is(err, fs.ErrPermission) {
+				_ = cb(filePath, err)
+				return nil
+			}
+			if err == nil {
+				f.Close()
+			}
+		}
+
 		// Build filesystem for post analysis
 		if err := composite.CreateLink(analyzerTypes, root, filePath, filepath.Join(root, filePath)); err != nil {
 			return xerrors.Errorf("failed to create link: %w", err)

@@ -2679,6 +2679,36 @@ func TestArtifact_UnreadableStaticPath(t *testing.T) {
 	}
 }
 
+// TestArtifact_UnreadablePostAnalyzerFile walks a requirements.txt the walk
+// cannot open. The pip post-analyzer would pass over it in silence, so the
+// error callback of the walk gets it.
+func TestArtifact_UnreadablePostAnalyzerFile(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	dir := t.TempDir()
+	requirements := filepath.Join(dir, "app", "requirements.txt")
+	require.NoError(t, os.MkdirAll(filepath.Dir(requirements), 0o755))
+	require.NoError(t, os.WriteFile(requirements, []byte("flask==2.0.0\n"), 0o644))
+	require.NoError(t, os.Chmod(requirements, 0))
+
+	var errored []string
+	a, err := NewArtifact(dir, cache.NewMemoryCache(), walker.NewFS(), artifact.Option{
+		WalkerOption: walker.Option{
+			ErrorCallback: func(pathname string, err error) error {
+				assert.ErrorIs(t, err, fs.ErrPermission)
+				errored = append(errored, pathname)
+				return nil
+			},
+		},
+	})
+	require.NoError(t, err)
+
+	_, err = a.Inspect(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []string{"app/requirements.txt"}, errored)
+}
+
 func Test_sanitizeRemoteURL(t *testing.T) {
 	tests := []struct {
 		name string
