@@ -3,6 +3,7 @@ package rpm
 import (
 	"errors"
 	"os"
+	"regexp"
 	"testing"
 	"testing/fstest"
 
@@ -31,9 +32,10 @@ func Test_rpmPkgAnalyzer_PostAnalyze(t *testing.T) {
 	valid, err := os.ReadFile("testdata/valid")
 	require.NoError(t, err)
 	tests := []struct {
-		name string
-		fsys fstest.MapFS
-		want []string // the databases the packages come from
+		name     string
+		fsys     fstest.MapFS
+		patterns analyzer.FilePatterns
+		want     []string // the databases the packages come from
 	}{
 		{
 			name: "valid",
@@ -56,11 +58,20 @@ func Test_rpmPkgAnalyzer_PostAnalyze(t *testing.T) {
 			name: "none",
 			fsys: fstest.MapFS{},
 		},
+		{
+			name: "matched by a file pattern",
+			fsys: fstest.MapFS{
+				"var/lib/rpm/Packages": {Data: valid},
+				"custom/rpm/Packages":  {Data: valid},
+			},
+			patterns: analyzer.FilePatterns{regexp.MustCompile(`custom/rpm/Packages`)},
+			want:     []string{"var/lib/rpm/Packages", "custom/rpm/Packages"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			a := rpmPkgAnalyzer{}
-			got, err := a.PostAnalyze(t.Context(), analyzer.PostAnalysisInput{FS: tt.fsys})
+			got, err := a.PostAnalyze(t.Context(), analyzer.PostAnalysisInput{FS: tt.fsys, FilePatterns: tt.patterns})
 			require.NoError(t, err)
 			var from []string
 			for _, info := range got.PackageInfos {
