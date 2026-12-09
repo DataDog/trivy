@@ -91,13 +91,27 @@ type RPMDB interface {
 }
 
 // PostAnalyze lists the packages of each rpm database in input.FS, with the
-// transactions the write-ahead log of a SQLite one commits. A database that
+// transactions the write-ahead log of a SQLite one commits: the databases at
+// their usual paths, then those the file patterns of rpm match. A database that
 // fails to parse is logged and left out, so that the other analyzers still
 // run.
 func (a rpmPkgAnalyzer) PostAnalyze(ctx context.Context, input analyzer.PostAnalysisInput) (*analyzer.AnalysisResult, error) {
 	ctx = log.WithContextPrefix(ctx, "rpm")
+	names := slices.Clone(requiredFiles)
+	if len(input.FilePatterns) > 0 {
+		err := fs.WalkDir(input.FS, ".", func(name string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() && !strings.HasSuffix(name, walSuffix) && !slices.Contains(requiredFiles, name) {
+				names = append(names, name)
+			}
+			return err
+		})
+		if err != nil {
+			return nil, xerrors.Errorf("failed to walk the rpm databases: %w", err)
+		}
+	}
+
 	var result analyzer.AnalysisResult
-	for _, name := range requiredFiles {
+	for _, name := range names {
 		pkgs, installedFiles, err := a.parseDatabase(ctx, input.FS, name)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
