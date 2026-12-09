@@ -1033,6 +1033,57 @@ func BenchmarkParse_notFoundBySHA1(b *testing.B) {
 	}
 }
 
+func TestParse_offlineFileName(t *testing.T) {
+	// Like axis-1.4.jar, the archive names its artifact in an individual
+	// section of MANIFEST.MF alone, and Parse reads the main section.
+	data := makeZip(t, zip.Deflate, zipEntry{
+		name: "META-INF/MANIFEST.MF",
+		data: []byte("Manifest-Version: 1.0\n\nName: org/apache/axis\nImplementation-Title: Apache Axis\n" +
+			"Implementation-Version: 1.4 1855 April 22 2006\nImplementation-Vendor: Apache Web Services\n"),
+	})
+	sum, err := digest.CalcSHA1(bytes.NewReader(data))
+	require.NoError(t, err)
+
+	tests := []struct {
+		name     string
+		file     string
+		checksum bool
+		want     []ftypes.Package
+	}{
+		{
+			name:     "checksum",
+			file:     "lib/axis-1.4.jar",
+			checksum: true,
+			want: []ftypes.Package{
+				{
+					Name:     ":axis",
+					Version:  "1.4",
+					FilePath: "lib/axis-1.4.jar",
+					Digest:   sum,
+				},
+			},
+		},
+		{
+			name: "no checksum",
+			file: "lib/axis-1.4.jar",
+		},
+		{
+			name:     "no version in the file name",
+			file:     "lib/axis.jar",
+			checksum: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := jar.NewParser(notFoundClient{}, jar.WithFilePath(tt.file), jar.WithOffline(true),
+				jar.WithChecksum(tt.checksum), jar.WithSize(int64(len(data))))
+			got, _, err := p.Parse(t.Context(), bytes.NewReader(data))
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 func TestParse_nestedArchive(t *testing.T) {
 	want := []ftypes.Package{
 		{

@@ -188,11 +188,16 @@ func (p *Parser) resolveArtifact(m manifest, fileProps Properties, sum func() (d
 	manifestProps := m.properties(fileProps.FilePath)
 	if p.offline {
 		// In offline mode, we will not check if the artifact information is correct.
-		if !manifestProps.Valid() {
-			p.logger.Debug("Unable to identify POM in offline mode", log.String("file", fileName))
-			return ftypes.Package{}, false, nil
+		if manifestProps.Valid() {
+			return manifestProps.Package(), true, nil
 		}
-		return manifestProps.Package(), true, nil
+		// The online search by SHA-1 falls to whoever reads the digests, so a jar
+		// named after its artifact and version keeps a package to carry its digest.
+		if p.checksum && fileProps.ArtifactID != "" && fileProps.Version != "" {
+			return fileProps.Package(), true, nil
+		}
+		p.logger.Debug("Unable to identify POM in offline mode", log.String("file", fileName))
+		return ftypes.Package{}, false, nil
 	}
 
 	if manifestProps.Valid() {
