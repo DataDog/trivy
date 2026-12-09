@@ -175,8 +175,12 @@ func (a rpmPkgAnalyzer) listPkgs(ctx context.Context, db RPMDB) (types.Packages,
 			repo.Class = types.RepositoryClassOfficial
 		}
 		files, err := pkg.InstalledFileNames()
-		if err != nil {
+		if err != nil && vendor {
 			return nil, nil, xerrors.Errorf("unable to get installed files: %w", err)
+		} else if err != nil {
+			log.DebugContext(ctx, "Unable to get the installed files of a third-party package",
+				log.String("name", pkg.Name), log.Err(err))
+			files = nil
 		}
 		for i, file := range files {
 			files[i] = filepath.ToSlash(file)

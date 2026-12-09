@@ -299,6 +299,52 @@ func Test_rpmPkgAnalyzer_listPkgs(t *testing.T) {
 			},
 		},
 		{
+			name: "third-party package with invalid file tags",
+			mock: mock{
+				packages: []*rpmdb.PackageInfo{
+					{
+						Name:       "vendor-tool",
+						Version:    "1.0",
+						Release:    "1",
+						Arch:       "x86_64",
+						DirNames:   []string{"/opt/vendor"},
+						DirIndexes: []int32{0, 0},
+						BaseNames:  []string{"tool"},
+						Vendor:     "Vendor Inc.",
+					},
+				},
+			},
+			wantPkgs: types.Packages{
+				{
+					ID:         "vendor-tool@1.0-1.x86_64",
+					Name:       "vendor-tool",
+					Version:    "1.0",
+					Release:    "1",
+					Arch:       "x86_64",
+					Maintainer: "Vendor Inc.",
+					Repository: types.PackageRepository{Class: types.RepositoryClassThirdParty},
+				},
+			},
+		},
+		{
+			name: "vendor package with invalid file tags",
+			mock: mock{
+				packages: []*rpmdb.PackageInfo{
+					{
+						Name:       "glibc",
+						Version:    "2.17",
+						Release:    "307.el7.1",
+						Arch:       "x86_64",
+						DirNames:   []string{"/lib64"},
+						DirIndexes: []int32{0, 0},
+						BaseNames:  []string{"libm-2.27.so"},
+						Vendor:     "Red Hat",
+					},
+				},
+			},
+			wantErr: "unable to get installed files",
+		},
+		{
 			name: "sad path",
 			mock: mock{
 				err: errors.New("unexpected error"),
