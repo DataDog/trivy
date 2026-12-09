@@ -160,7 +160,8 @@ func (p *Parser) parsePackages(ctx context.Context, filePath string, size int64,
 	// Such an artifact has no embedded pom.xml (maven-archiver writes pom.xml and
 	// pom.properties together), so it carries no pom.xml license.
 	if !foundPomProps {
-		pkg, found, err := p.resolveArtifact(m, fileProps, sum)
+		named := slices.ContainsFunc(pkgs, func(pkg ftypes.Package) bool { return pkg.FilePath == fileProps.FilePath })
+		pkg, found, err := p.resolveArtifact(m, fileProps, named, sum)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -182,7 +183,8 @@ func (p *Parser) parsePackages(ctx context.Context, filePath string, size int64,
 
 // resolveArtifact determines the artifact of the jar itself when pom.properties is absent,
 // trying MANIFEST.MF, then Maven Central by SHA-1, then a heuristic search by file name.
-func (p *Parser) resolveArtifact(m manifest, fileProps Properties, sum func() (digest.Digest, error)) (ftypes.Package, bool, error) {
+// named reports whether a package of the jar already names the jar's own file.
+func (p *Parser) resolveArtifact(m manifest, fileProps Properties, named bool, sum func() (digest.Digest, error)) (ftypes.Package, bool, error) {
 	fileName := filepath.Base(fileProps.FilePath)
 
 	manifestProps := m.properties(fileProps.FilePath)
@@ -192,8 +194,9 @@ func (p *Parser) resolveArtifact(m manifest, fileProps Properties, sum func() (d
 			return manifestProps.Package(), true, nil
 		}
 		// The online search by SHA-1 falls to whoever reads the digests, so a jar
-		// named after its artifact and version keeps a package to carry its digest.
-		if p.checksum && fileProps.ArtifactID != "" && fileProps.Version != "" {
+		// with no package of its own keeps one, under the artifact and version of
+		// its file name, to carry its digest.
+		if p.checksum && !named && fileProps.ArtifactID != "" && fileProps.Version != "" {
 			return fileProps.Package(), true, nil
 		}
 		p.logger.Debug("Unable to identify POM in offline mode", log.String("file", fileName))

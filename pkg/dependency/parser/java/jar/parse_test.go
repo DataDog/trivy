@@ -1034,50 +1034,74 @@ func BenchmarkParse_notFoundBySHA1(b *testing.B) {
 }
 
 func TestParse_offlineFileName(t *testing.T) {
-	// Like axis-1.4.jar, the archive names its artifact in an individual
-	// section of MANIFEST.MF alone, and Parse reads the main section.
-	data := makeZip(t, zip.Deflate, zipEntry{
+	// Like axis-1.4.jar, the section jar names its artifact in an individual
+	// section of MANIFEST.MF alone, and Parse reads the main section. The pom
+	// jar names itself in a pom.properties under another name than its file,
+	// as the jars of a Quarkus fast-jar do.
+	section := makeZip(t, zip.Deflate, zipEntry{
 		name: "META-INF/MANIFEST.MF",
 		data: []byte("Manifest-Version: 1.0\n\nName: org/apache/axis\nImplementation-Title: Apache Axis\n" +
 			"Implementation-Version: 1.4 1855 April 22 2006\nImplementation-Vendor: Apache Web Services\n"),
 	})
-	sum, err := digest.CalcSHA1(bytes.NewReader(data))
-	require.NoError(t, err)
+	pom := makeZip(t, zip.Deflate, pomProperties("app", "1.0"))
+	digestOf := func(data []byte) digest.Digest {
+		sum, err := digest.CalcSHA1(bytes.NewReader(data))
+		require.NoError(t, err)
+		return sum
+	}
 
 	tests := []struct {
 		name     string
 		file     string
+		data     []byte
 		checksum bool
 		want     []ftypes.Package
 	}{
 		{
 			name:     "checksum",
 			file:     "lib/axis-1.4.jar",
+			data:     section,
 			checksum: true,
 			want: []ftypes.Package{
 				{
 					Name:     ":axis",
 					Version:  "1.4",
 					FilePath: "lib/axis-1.4.jar",
-					Digest:   sum,
+					Digest:   digestOf(section),
 				},
 			},
 		},
 		{
 			name: "no checksum",
 			file: "lib/axis-1.4.jar",
+			data: section,
 		},
 		{
 			name:     "no version in the file name",
 			file:     "lib/axis.jar",
+			data:     section,
 			checksum: true,
+		},
+		{
+			name:     "pom.properties under another name",
+			file:     "lib/org.example.app-1.0.jar",
+			data:     pom,
+			checksum: true,
+			want: []ftypes.Package{
+				{
+					Name:     "test:app",
+					Version:  "1.0",
+					FilePath: "lib/org.example.app-1.0.jar",
+					Digest:   digestOf(pom),
+				},
+			},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			p := jar.NewParser(notFoundClient{}, jar.WithFilePath(tt.file), jar.WithOffline(true),
-				jar.WithChecksum(tt.checksum), jar.WithSize(int64(len(data))))
-			got, _, err := p.Parse(t.Context(), bytes.NewReader(data))
+				jar.WithChecksum(tt.checksum), jar.WithSize(int64(len(tt.data))))
+			got, _, err := p.Parse(t.Context(), bytes.NewReader(tt.data))
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 		})
