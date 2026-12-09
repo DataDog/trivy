@@ -673,9 +673,28 @@ func (ag AnalyzerGroup) PostAnalyze(ctx context.Context, compositeFS *CompositeF
 	return errs
 }
 
+// mergedUsrDirs are the directories of the root that a merged /usr turns into
+// symbolic links to their namesakes under usr.
+var mergedUsrDirs = []string{"bin", "sbin", "lib", "lib32", "lib64", "libx32"}
+
+// MergedUsrPaths returns the path under usr of each of files that lies in a
+// directory a merged /usr links there. Package databases written before the
+// merge list /bin/ls, which the walk reaches as usr/bin/ls.
+func MergedUsrPaths(files []string) []string {
+	var paths []string
+	for _, f := range files {
+		rel := strings.TrimPrefix(f, "/")
+		if dir, _, ok := strings.Cut(rel, "/"); ok && slices.Contains(mergedUsrDirs, dir) {
+			paths = append(paths, "usr/"+rel)
+		}
+	}
+	return paths
+}
+
 // skip adds to skipped the files the post and deferred analyzers leave out:
-// the files r found OS packages installed, unless the detection priority is
-// comprehensive, and the files of the applications in r.
+// the files r found OS packages installed, under both of their paths on a
+// merged /usr, unless the detection priority is comprehensive, and the files
+// of the applications in r.
 func (ag AnalyzerGroup) skip(skipped *mapfs.PathSet, r *AnalysisResult) {
 	if r == nil {
 		return
@@ -686,6 +705,7 @@ func (ag AnalyzerGroup) skip(skipped *mapfs.PathSet, r *AnalysisResult) {
 		// duplicates, but it may be necessary to detect all possible
 		// vulnerabilities.
 		skipped.Add(r.SystemInstalledFiles...)
+		skipped.Add(MergedUsrPaths(r.SystemInstalledFiles)...)
 	}
 	for _, app := range r.Applications {
 		skipped.Add(app.FilePath)

@@ -219,6 +219,35 @@ func Test_systemFileFilterHook_Hook(t *testing.T) {
 			},
 			want: &types.BlobInfo{},
 		},
+		{
+			name: "merged usr",
+			result: &analyzer.AnalysisResult{
+				SystemInstalledFiles: []string{
+					"/bin/app",
+					"/libexec/app",
+				},
+			},
+			blob: &types.BlobInfo{
+				Applications: []types.Application{
+					{
+						Type:     types.GoBinary,
+						FilePath: "usr/bin/app",
+					},
+					{
+						Type:     types.GoBinary,
+						FilePath: "usr/libexec/app",
+					},
+				},
+			},
+			want: &types.BlobInfo{
+				Applications: []types.Application{
+					{
+						Type:     types.GoBinary,
+						FilePath: "usr/libexec/app",
+					},
+				},
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
