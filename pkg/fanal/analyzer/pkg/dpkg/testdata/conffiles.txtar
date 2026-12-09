@@ -1,0 +1,21 @@
+Test data for dpkg with conffiles.
+
+-- var/lib/dpkg/status --
+Package: cron
+Status: install ok installed
+Priority: important
+Section: admin
+Installed-Size: 230
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 3.0pl1-184ubuntu2
+Conffiles:
+ /etc/cron.d/.placeholder 7d2c8e2b1c0f9b6c4f1f6a2c9c1d5e3a
+ /etc/crontab 1d1c5d3d8f2b6b0b2f9e8f8b2b3e5a0d
+ /etc/cron.daily/standard 3c9e4b1d0f7a2c6e5b8d9a1f4e2c7b0a obsolete
+ /etc/init.d/cron newconffile remove-on-upgrade
+Description: process scheduling daemon
+
+-- var/lib/dpkg/info/cron.md5sums --
+3a1d8c1a5b4b1f5bb6cd3e9b1f5a2e0b  usr/sbin/cron
+9e0e0b8a3a1c0b7fd2d8c0c2a6e4f3b1  usr/share/doc/cron/copyright
