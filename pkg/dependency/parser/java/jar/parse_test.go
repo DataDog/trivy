@@ -1044,6 +1044,13 @@ func TestParse_offlineFileName(t *testing.T) {
 			"Implementation-Version: 1.4 1855 April 22 2006\nImplementation-Vendor: Apache Web Services\n"),
 	})
 	pom := makeZip(t, zip.Deflate, pomProperties("app", "1.0"))
+	named := makeZip(t, zip.Deflate, zipEntry{
+		name: "META-INF/MANIFEST.MF",
+		data: []byte("Manifest-Version: 1.0\nImplementation-Vendor-Id: org.example\n" +
+			"Implementation-Title: m\nImplementation-Version: 1.0\n"),
+	})
+	inner := makeZip(t, zip.Deflate, pomProperties("inner", "2.0"))
+	outer := makeZip(t, zip.Deflate, zipEntry{name: "lib/inner-2.0.jar", data: inner})
 	digestOf := func(data []byte) digest.Digest {
 		sum, err := digest.CalcSHA1(bytes.NewReader(data))
 		require.NoError(t, err)
@@ -1054,6 +1061,7 @@ func TestParse_offlineFileName(t *testing.T) {
 		name     string
 		file     string
 		data     []byte
+		online   bool
 		checksum bool
 		want     []ftypes.Package
 	}{
@@ -1083,6 +1091,47 @@ func TestParse_offlineFileName(t *testing.T) {
 			checksum: true,
 		},
 		{
+			name:     "online",
+			file:     "lib/axis-1.4.jar",
+			data:     section,
+			online:   true,
+			checksum: true,
+		},
+		{
+			name:     "manifest names the jar",
+			file:     "lib/m-1.0.jar",
+			data:     named,
+			checksum: true,
+			want: []ftypes.Package{
+				{
+					Name:     "org.example:m",
+					Version:  "1.0",
+					FilePath: "lib/m-1.0.jar",
+					Digest:   digestOf(named),
+				},
+			},
+		},
+		{
+			name:     "a nested archive alone",
+			file:     "lib/outer-1.0.jar",
+			data:     outer,
+			checksum: true,
+			want: []ftypes.Package{
+				{
+					Name:     ":outer",
+					Version:  "1.0",
+					FilePath: "lib/outer-1.0.jar",
+					Digest:   digestOf(outer),
+				},
+				{
+					Name:     "test:inner",
+					Version:  "2.0",
+					FilePath: "lib/outer-1.0.jar/lib/inner-2.0.jar",
+					Digest:   digestOf(inner),
+				},
+			},
+		},
+		{
 			name:     "pom.properties under another name",
 			file:     "lib/org.example.app-1.0.jar",
 			data:     pom,
@@ -1099,10 +1148,12 @@ func TestParse_offlineFileName(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p := jar.NewParser(notFoundClient{}, jar.WithFilePath(tt.file), jar.WithOffline(true),
+			p := jar.NewParser(notFoundClient{}, jar.WithFilePath(tt.file), jar.WithOffline(!tt.online),
 				jar.WithChecksum(tt.checksum), jar.WithSize(int64(len(tt.data))))
 			got, _, err := p.Parse(t.Context(), bytes.NewReader(tt.data))
 			require.NoError(t, err)
+			sort.Sort(ftypes.Packages(got))
+			sort.Sort(ftypes.Packages(tt.want))
 			assert.Equal(t, tt.want, got)
 		})
 	}
