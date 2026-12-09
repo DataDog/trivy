@@ -42,7 +42,7 @@ func newDpkgAnalyzer(_ analyzer.AnalyzerOptions) (analyzer.PostAnalyzer, error) 
 }
 
 const (
-	analyzerVersion = 9
+	analyzerVersion = 10
 
 	statusFile    = "var/lib/dpkg/status"
 	statusDir     = "var/lib/dpkg/status.d/"
@@ -123,6 +123,9 @@ func (a dpkgAnalyzer) PostAnalyze(ctx context.Context, input analyzer.PostAnalys
 	}
 
 	packageFiles := make(map[string][]string)
+	// Conffiles, which md5sums files leave out, count as system files but
+	// stay out of the InstalledFiles of their package.
+	conffiles := make(map[string][]string) // by package ID
 
 	// parse md5sums files. The walks take io/fs paths, which end without a slash.
 	err = fsutils.WalkDir(ctx, input.FS, strings.TrimSuffix(infoDir, "/"), fsutils.RequiredExt(md5sumsExtension), input.Options.WalkErrCallback, func(path string, d fs.DirEntry, r io.Reader) error {
@@ -154,7 +157,7 @@ func (a dpkgAnalyzer) PostAnalyze(ctx context.Context, input analyzer.PostAnalys
 		}
 		defer f.Close()
 
-		infos, err := a.parseDpkgStatus(statusFile, f, digests)
+		infos, err := a.parseDpkgStatus(statusFile, f, digests, conffiles)
 		if err != nil {
 			return nil, xerrors.Errorf("dpkg status parse error: %w", err)
 		}
@@ -177,7 +180,7 @@ func (a dpkgAnalyzer) PostAnalyze(ctx context.Context, input analyzer.PostAnalys
 			packageFiles[strings.TrimSuffix(filepath.Base(path), md5sumsExtension)] = systemFiles
 			return nil
 		}
-		infos, err := a.parseDpkgStatus(path, r, digests)
+		infos, err := a.parseDpkgStatus(path, r, digests, conffiles)
 		if err != nil {
 			return err
 		}
@@ -214,6 +217,7 @@ func (a dpkgAnalyzer) PostAnalyze(ctx context.Context, input analyzer.PostAnalys
 				Class: types.RepositoryClassOfficial,
 			}
 			systemInstalledFiles = append(systemInstalledFiles, installedFiles...)
+			systemInstalledFiles = append(systemInstalledFiles, conffiles[pkg.ID]...)
 		}
 	}
 
@@ -285,8 +289,9 @@ func (a dpkgAnalyzer) parseDpkgAvailable(fsys fs.FS) (map[string]digest.Digest, 
 	return pkgs, nil
 }
 
-// parseDpkgStatus parses /var/lib/dpkg/status or /var/lib/dpkg/status.d/*
-func (a dpkgAnalyzer) parseDpkgStatus(filePath string, r io.Reader, digests map[string]digest.Digest) ([]types.PackageInfo, error) {
+// parseDpkgStatus parses /var/lib/dpkg/status or /var/lib/dpkg/status.d/*, and
+// adds to conffiles the conffiles of each package, by ID.
+func (a dpkgAnalyzer) parseDpkgStatus(filePath string, r io.Reader, digests map[string]digest.Digest, conffiles map[string][]string) ([]types.PackageInfo, error) {
 	var pkg *types.Package
 	pkgs := make(map[string]*types.Package)
 	pkgIDs := make(map[string]string)
@@ -304,6 +309,7 @@ func (a dpkgAnalyzer) parseDpkgStatus(filePath string, r io.Reader, digests map[
 			pkg.Digest = digests[pkg.ID]
 			pkgs[pkg.ID] = pkg
 			pkgIDs[pkg.Name] = pkg.ID
+			conffiles[pkg.ID] = append(conffiles[pkg.ID], parseConffiles(header.Get("Conffiles"))...)
 		}
 	}
 
@@ -321,6 +327,19 @@ func (a dpkgAnalyzer) parseDpkgStatus(filePath string, r io.Reader, digests map[
 			}),
 		},
 	}, nil
+}
+
+// parseConffiles returns the paths in the Conffiles field of a status entry.
+// Each line of the field holds a path, its digest and its flags (obsolete,
+// remove-on-upgrade), and the header reader joins the lines.
+func parseConffiles(field string) []string {
+	var paths []string
+	for f := range strings.FieldsSeq(field) {
+		if strings.HasPrefix(f, "/") {
+			paths = append(paths, f)
+		}
+	}
+	return paths
 }
 
 func (a dpkgAnalyzer) parseDpkgPkg(header textproto.MIMEHeader) *types.Package {
