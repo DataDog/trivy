@@ -1825,8 +1825,8 @@ func TestApplyLayers(t *testing.T) {
 	}
 }
 
-// TestApplyLayersLibraryLayer checks that a library gets the first layer
-// holding it at its file path, in any application at that path.
+// TestApplyLayersMultiArch checks that each architecture of a package keeps
+// its own installed files.
 func TestApplyLayersMultiArch(t *testing.T) {
 	layers := []types.BlobInfo{
 		{
@@ -1874,6 +1874,8 @@ func TestApplyLayersMultiArch(t *testing.T) {
 	assert.Equal(t, want, files)
 }
 
+// TestApplyLayersLibraryLayer checks that a library gets the first layer
+// holding it at its file path, in any application at that path.
 func TestApplyLayersLibraryLayer(t *testing.T) {
 	layers := []types.BlobInfo{
 		{
