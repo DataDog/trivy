@@ -8,8 +8,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
 	_ "modernc.org/sqlite"
+
+	xos "github.com/aquasecurity/trivy/pkg/x/os"
 )
 
 // TestCopyDatabaseFoldsWAL checks that the copy of a SQLite rpm database holds
@@ -96,7 +97,7 @@ func TestCopyDatabaseFoldsWAL(t *testing.T) {
 				require.NoError(t, os.WriteFile(path+walSuffix, tc.damage(wal), 0o644))
 			}
 
-			tempDir, db, err := copyDatabase(os.DirFS(dir), "var/lib/rpm/rpmdb.sqlite")
+			tempDir, db, err := copyDatabase(t.Context(), os.DirFS(dir), "var/lib/rpm/rpmdb.sqlite")
 			require.NoError(t, err)
 			defer os.RemoveAll(tempDir)
 
@@ -123,16 +124,17 @@ func TestCopyDatabaseFoldsWAL(t *testing.T) {
 	}
 }
 
-// TestCopyDatabaseCopiesAgainWhileWritten checks that an rpm database written
-// during its copy is copied again, and given up on when written at every copy.
-func TestCopyDatabaseCopiesAgainWhileWritten(t *testing.T) {
+// TestCopyDatabaseCopiesAgainWhileCheckpointed checks that an rpm database a
+// checkpoint writes during its copy is copied again, and listed as its last
+// checkpoint left it when written at every copy.
+func TestCopyDatabaseCopiesAgainWhileCheckpointed(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		writes int // writes to the database, one after each copy
-		copied bool
+		want   string
 	}{
-		{name: "written once", writes: 1, copied: true},
-		{name: "written at every copy", writes: maxCopies},
+		{name: "written once", writes: 1, want: "rpmdb+"},
+		{name: "written at every copy", writes: maxCopies, want: "rpmdb++"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -151,24 +153,69 @@ func TestCopyDatabaseCopiesAgainWhileWritten(t *testing.T) {
 			}
 			t.Cleanup(func() { testHookCopied = func() {} })
 
-			tempDir, db, err := copyDatabase(os.DirFS(dir), "var/lib/rpm/Packages")
-			if !tc.copied {
-				assert.Error(t, err)
-				return
-			}
+			tempDir, db, err := copyDatabase(t.Context(), os.DirFS(dir), "var/lib/rpm/Packages")
 			require.NoError(t, err)
 			defer os.RemoveAll(tempDir)
 
 			got, err := os.ReadFile(db)
 			require.NoError(t, err)
-			assert.Equal(t, content, string(got), "the copy holds a state the database left")
+			assert.Equal(t, tc.want, string(got), "the copy holds a state the database left")
 		})
 	}
+}
+
+// TestCopyDatabaseKeepsAGrowingLog checks that a write-ahead log that grows
+// during the copy leaves the copy as it is, since the log folds up to its last
+// commit.
+func TestCopyDatabaseKeepsAGrowingLog(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "var/lib/rpm/rpmdb.sqlite")
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	require.NoError(t, os.WriteFile(path, []byte("rpmdb"), 0o644))
+	require.NoError(t, os.WriteFile(path+walSuffix, make([]byte, walHeaderSize), 0o644))
+
+	copies := 0
+	testHookCopied = func() {
+		copies++
+		f, err := os.OpenFile(path+walSuffix, os.O_APPEND|os.O_WRONLY, 0)
+		require.NoError(t, err)
+		_, err = f.Write(make([]byte, walFrameHeaderSize))
+		require.NoError(t, err)
+		require.NoError(t, f.Close())
+	}
+	t.Cleanup(func() { testHookCopied = func() {} })
+
+	tempDir, _, err := copyDatabase(t.Context(), os.DirFS(dir), "var/lib/rpm/rpmdb.sqlite")
+	require.NoError(t, err)
+	defer os.RemoveAll(tempDir)
+	assert.Equal(t, 1, copies, "a growing log made the database copy again")
+}
+
+// TestCopyDatabaseRemovesFailedCopy checks that a copy that fails leaves no
+// directory behind.
+func TestCopyDatabaseRemovesFailedCopy(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "var/lib/rpm/rpmdb.sqlite")
+	require.NoError(t, os.MkdirAll(path+walSuffix, 0o755))
+	require.NoError(t, os.WriteFile(path, []byte("rpmdb"), 0o644))
+
+	temp, err := xos.MkdirTemp("", "rpmdb-probe-")
+	require.NoError(t, err)
+	root := filepath.Dir(temp)
+	require.NoError(t, os.Remove(temp))
+	before, err := filepath.Glob(filepath.Join(root, "rpmdb-*"))
+	require.NoError(t, err)
+
+	_, _, err = copyDatabase(t.Context(), os.DirFS(dir), "var/lib/rpm/rpmdb.sqlite")
+	require.Error(t, err, "a log that is a directory copied")
+	after, err := filepath.Glob(filepath.Join(root, "rpmdb-*"))
+	require.NoError(t, err)
+	assert.ElementsMatch(t, before, after, "the failed copy left its directory")
 }
 
 // TestCopyDatabaseMissing checks that a missing database reports
 // os.ErrNotExist, which PostAnalyze skips.
 func TestCopyDatabaseMissing(t *testing.T) {
-	_, _, err := copyDatabase(os.DirFS(t.TempDir()), "var/lib/rpm/rpmdb.sqlite")
+	_, _, err := copyDatabase(t.Context(), os.DirFS(t.TempDir()), "var/lib/rpm/rpmdb.sqlite")
 	assert.ErrorIs(t, err, os.ErrNotExist)
 }

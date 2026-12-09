@@ -2,6 +2,7 @@ package rpm
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -9,82 +10,115 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"time"
 
 	"golang.org/x/xerrors"
 
+	"github.com/aquasecurity/trivy/pkg/log"
 	xos "github.com/aquasecurity/trivy/pkg/x/os"
 )
 
-// maxCopies bounds the copies of an rpm database that changes while it is
-// copied.
-const maxCopies = 3
+// maxCopies bounds the copies of an rpm database that checkpoints change while
+// it is copied, and copyRetryDelay spaces them.
+const (
+	maxCopies      = 3
+	copyRetryDelay = 100 * time.Millisecond
+)
 
 // testHookCopied runs after each copy of an rpm database, for tests.
 var testHookCopied = func() {}
 
 // copyDatabase copies the rpm database name in fsys into a new directory, and
-// returns the directory and the copy. go-rpmdb opens a SQLite database
-// immutable, which skips its write-ahead log, so the copy has the
-// transactions the log commits folded in.
-func copyDatabase(fsys fs.FS, name string) (dir, db string, err error) {
+// returns the directory and the copy, with the transactions that its
+// write-ahead log commits folded in. A reader of the copy never reads the log,
+// which stays apart from it, and go-rpmdb from 7e39c901d1c4 on opens a
+// database immutable, which skips the log.
+func copyDatabase(ctx context.Context, fsys fs.FS, name string) (string, string, error) {
 	if _, err := fs.Stat(fsys, name); err != nil {
 		return "", "", err
 	}
-	dir, err = xos.MkdirTemp("", "rpmdb-")
+	dir, err := xos.MkdirTemp("", "rpmdb-")
 	if err != nil {
 		return "", "", xerrors.Errorf("failed to create a temp dir: %w", err)
 	}
-	defer func() {
-		if err != nil {
-			os.RemoveAll(dir)
-		}
-	}()
+	db, err := copyFolded(ctx, fsys, name, dir)
+	if err != nil {
+		os.RemoveAll(dir)
+		return "", "", err
+	}
+	return dir, db, nil
+}
 
+// copyFolded copies the rpm database name in fsys and its write-ahead log into
+// dir, and folds the log into the copy. It copies again while checkpoints
+// change the database between the copies. When they go on, or when the log
+// fails to fold, the copy holds the database as its last checkpoint left it.
+func copyFolded(ctx context.Context, fsys fs.FS, name, dir string) (string, error) {
 	// The log goes in apart from the copy, so that SQLite never reads it
 	// again as the log of the folded copy.
-	db = filepath.Join(dir, "Packages")
+	db := filepath.Join(dir, "Packages")
 	walCopy := filepath.Join(dir, "wal")
 	wal := name + walSuffix
-	for range maxCopies {
-		before := [2]fileState{statFile(fsys, name), statFile(fsys, wal)}
+	for attempt := 1; ; attempt++ {
+		before := checkpointOf(fsys, name, wal)
 		logged := true
 		if err := copyFile(fsys, wal, walCopy); errors.Is(err, fs.ErrNotExist) {
 			logged = false
 		} else if err != nil {
-			return "", "", err
+			return "", err
 		}
 		if err := copyFile(fsys, name, db); err != nil {
-			return "", "", err
+			return "", err
 		}
 		testHookCopied()
 
-		// A checkpoint between the two copies would mix their states.
-		if [2]fileState{statFile(fsys, name), statFile(fsys, wal)} != before {
-			continue
+		// A checkpoint between the two copies would mix their states. A log
+		// that only grew folds up to its last commit.
+		if checkpointOf(fsys, name, wal) != before {
+			if attempt < maxCopies {
+				time.Sleep(time.Duration(attempt) * copyRetryDelay)
+				continue
+			}
+			log.DebugContext(ctx, "The rpm database kept changing while copied, listing its last checkpoint", log.FilePath(name))
+			return db, nil
 		}
-		if logged {
-			if err := foldWAL(db, walCopy); err != nil {
-				return "", "", xerrors.Errorf("failed to fold the write-ahead log of %s: %w", name, err)
+		if !logged {
+			return db, nil
+		}
+		if err := foldWAL(db, walCopy); err != nil {
+			log.DebugContext(ctx, "Unable to fold the write-ahead log of the rpm database, listing its last checkpoint",
+				log.FilePath(name), log.Err(err))
+			// The fold may have written part of its pages.
+			if err := copyFile(fsys, name, db); err != nil {
+				return "", err
 			}
 		}
-		return dir, db, nil
+		return db, nil
 	}
-	return "", "", xerrors.Errorf("rpm database %s kept changing while copied", name)
 }
 
-// fileState is the size and modification time of a file, which a write to the
-// file changes, zero for a missing file.
-type fileState struct {
-	size  int64
-	mtime int64
+// checkpointState is what a checkpoint of an rpm database changes: the size
+// and modification time of the database file, and the salts of its write-ahead
+// log, which SQLite draws again as it restarts the log. A missing file gives
+// zeros.
+type checkpointState struct {
+	size, mtime int64
+	salts       [8]byte
 }
 
-func statFile(fsys fs.FS, name string) fileState {
-	info, err := fs.Stat(fsys, name)
-	if err != nil {
-		return fileState{}
+func checkpointOf(fsys fs.FS, name, wal string) checkpointState {
+	var c checkpointState
+	if info, err := fs.Stat(fsys, name); err == nil {
+		c.size, c.mtime = info.Size(), info.ModTime().UnixNano()
 	}
-	return fileState{info.Size(), info.ModTime().UnixNano()}
+	if f, err := fsys.Open(wal); err == nil {
+		var hdr [walHeaderSize]byte
+		if _, err := io.ReadFull(f, hdr[:]); err == nil {
+			copy(c.salts[:], hdr[16:24])
+		}
+		f.Close()
+	}
+	return c
 }
 
 // copyFile copies the file src in fsys to dst.

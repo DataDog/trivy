@@ -118,7 +118,7 @@ func (a rpmPkgAnalyzer) PostAnalyze(ctx context.Context, input analyzer.PostAnal
 // parseDatabase lists the packages of the rpm database name in fsys, and the
 // installed files of the vendor packages among them.
 func (a rpmPkgAnalyzer) parseDatabase(ctx context.Context, fsys fs.FS, name string) (types.Packages, []string, error) {
-	dir, path, err := copyDatabase(fsys, name)
+	dir, path, err := copyDatabase(ctx, fsys, name)
 	if err != nil {
 		return nil, nil, err
 	}
