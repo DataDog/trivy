@@ -57,8 +57,8 @@ var (
 	dpkgSrcCaptureRegexpNames = dpkgSrcCaptureRegexp.SubexpNames()
 
 	// thirdPartyMaintainerPatterns contains patterns that indicate a package is from a third-party repository.
-	// Packages with maintainers matching these patterns will NOT have their InstalledFiles tracked,
-	// allowing language scanners to properly analyze files installed by those packages.
+	// Packages with maintainers matching these patterns list their InstalledFiles but keep them out of
+	// SystemInstalledFiles, so that language scanners still analyze the files those packages install.
 	// See https://github.com/aquasecurity/trivy/issues/9916 for more details.
 	thirdPartyMaintainerPatterns = []string{
 		// Container & orchestration
