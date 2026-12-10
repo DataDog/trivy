@@ -1681,6 +1681,7 @@ func Test_dpkgAnalyzer_Analyze(t *testing.T) {
 				},
 				SystemInstalledFiles: []string{
 					"/etc/cron.d/.placeholder",
+					"/etc/cron.d/two words",
 					"/etc/cron.daily/standard",
 					"/etc/crontab",
 					"/etc/init.d/cron",

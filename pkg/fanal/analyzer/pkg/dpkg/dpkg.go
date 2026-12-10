@@ -309,7 +309,7 @@ func (a dpkgAnalyzer) parseDpkgStatus(filePath string, r io.Reader, digests map[
 			pkg.Digest = digests[pkg.ID]
 			pkgs[pkg.ID] = pkg
 			pkgIDs[pkg.Name] = pkg.ID
-			conffiles[pkg.ID] = append(conffiles[pkg.ID], parseConffiles(header.Get("Conffiles"))...)
+			conffiles[pkg.ID] = append(conffiles[pkg.ID], parseConffiles(scanner.Bytes())...)
 		}
 	}
 
@@ -329,14 +329,31 @@ func (a dpkgAnalyzer) parseDpkgStatus(filePath string, r io.Reader, digests map[
 	}, nil
 }
 
-// parseConffiles returns the paths in the Conffiles field of a status entry.
-// Each line of the field holds a path, its digest and its flags (obsolete,
-// remove-on-upgrade), and the header reader joins the lines.
-func parseConffiles(field string) []string {
+// parseConffiles returns the paths in the Conffiles field of entry, a
+// paragraph of a status file. Each line of the field holds a path, which can
+// contain spaces, then its digest and its flags (obsolete, remove-on-upgrade),
+// so it reads each line from its end. The header reader joins the lines.
+func parseConffiles(entry []byte) []string {
 	var paths []string
-	for f := range strings.FieldsSeq(field) {
-		if strings.HasPrefix(f, "/") {
-			paths = append(paths, f)
+	in := false
+	for line := range strings.SplitSeq(string(entry), "\n") {
+		if !in {
+			in = strings.HasPrefix(line, "Conffiles:")
+			continue
+		}
+		if !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "\t") {
+			break
+		}
+		line = strings.TrimSpace(line)
+		for {
+			trimmed := strings.TrimSuffix(strings.TrimSuffix(line, " obsolete"), " remove-on-upgrade")
+			if trimmed == line {
+				break
+			}
+			line = trimmed
+		}
+		if i := strings.LastIndexByte(line, ' '); i > 0 && strings.HasPrefix(line, "/") {
+			paths = append(paths, line[:i])
 		}
 	}
 	return paths
