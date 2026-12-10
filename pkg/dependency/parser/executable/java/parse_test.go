@@ -77,6 +77,19 @@ func TestParse(t *testing.T) {
 			},
 		},
 		{
+			// A program holding the strings of the Oracle JDK 8u151
+			// launcher in their order: the versions, then a lone java.
+			name:      "versions before java",
+			inputFile: "testdata/java.versions-before-java.elf",
+			want: []types.Package{
+				{
+					ID:      "java@1.8.0_151-b12",
+					Name:    "java",
+					Version: "1.8.0_151-b12",
+				},
+			},
+		},
+		{
 			name:      "sad path",
 			inputFile: "testdata/dummy",
 			wantErr:   "unrecognized executable format",

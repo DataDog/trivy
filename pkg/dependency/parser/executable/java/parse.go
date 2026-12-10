@@ -27,8 +27,9 @@ func NewParser() *Parser {
 // or "java" in Oracle JDK and Oracle GraalVM), PROGNAME ("java"),
 // DOT_VERSION ("1.8" in JDK 8, "0.0" since JDK 9) and VERSION_STRING.
 // They come in either order, and arm64 builds pad them with NULs to
-// 8-byte boundaries.
-var versReg = regexp.MustCompile(`(\x00+([0-9.]+)\x00+([0-9A-Za-z+._-]+)\x00+openjdk)?\x00+java(\x00+([0-9.]+)\x00+([0-9A-Za-z+._-]+))?\x00`)
+// 8-byte boundaries. When LAUNCHER_NAME equals PROGNAME, as in Oracle JDK
+// 8u151, the versions can precede a single java.
+var versReg = regexp.MustCompile(`(\x00+([0-9.]+)\x00+([0-9A-Za-z+._-]+)(?:\x00+openjdk)?)?\x00+java(\x00+([0-9.]+)\x00+([0-9A-Za-z+._-]+))?\x00`)
 
 // Parse scans file to try to report the Java version.
 func (p *Parser) Parse(ctx context.Context, r xio.ReadSeekerAt) ([]ftypes.Package, []ftypes.Dependency, error) {
