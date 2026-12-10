@@ -124,7 +124,7 @@ func (a dpkgAnalyzer) PostAnalyze(ctx context.Context, input analyzer.PostAnalys
 	packageFiles := make(map[string][]string)
 	// Conffiles, which md5sums files leave out, count as system files but
 	// stay out of the InstalledFiles of their package.
-	conffiles := make(map[string][]string) // by package ID
+	conffiles := &dpkgConffiles{byPackage: make(map[string][]string)}
 
 	// parse md5sums files. The walks take io/fs paths, which end without a slash.
 	err = fsutils.WalkDir(ctx, input.FS, strings.TrimSuffix(infoDir, "/"), fsutils.RequiredExt(md5sumsExtension), input.Options.WalkErrCallback, func(path string, d fs.DirEntry, r io.Reader) error {
@@ -216,9 +216,10 @@ func (a dpkgAnalyzer) PostAnalyze(ctx context.Context, input analyzer.PostAnalys
 			}
 			packageInfos[i].Packages[j].InstalledFiles = installedFiles
 			systemInstalledFiles = append(systemInstalledFiles, installedFiles...)
-			systemInstalledFiles = append(systemInstalledFiles, conffiles[pkg.ID]...)
+			systemInstalledFiles = append(systemInstalledFiles, conffiles.byPackage[pkg.ID]...)
 		}
 	}
+	systemInstalledFiles = append(systemInstalledFiles, conffiles.removed...)
 
 	return &analyzer.AnalysisResult{
 		PackageInfos:         packageInfos,
@@ -284,9 +285,15 @@ func (a dpkgAnalyzer) parseDpkgAvailable(fsys fs.FS) (map[string]digest.Digest, 
 	return pkgs, nil
 }
 
+// dpkgConffiles holds the conffiles that status files list.
+type dpkgConffiles struct {
+	byPackage map[string][]string // of installed packages, by ID
+	removed   []string            // of removed packages, which keep them until a purge
+}
+
 // parseDpkgStatus parses /var/lib/dpkg/status or /var/lib/dpkg/status.d/*, and
-// adds to conffiles the conffiles of each package, by ID.
-func (a dpkgAnalyzer) parseDpkgStatus(filePath string, r io.Reader, digests map[string]digest.Digest, conffiles map[string][]string) ([]types.PackageInfo, error) {
+// adds to conffiles the conffiles it lists.
+func (a dpkgAnalyzer) parseDpkgStatus(filePath string, r io.Reader, digests map[string]digest.Digest, conffiles *dpkgConffiles) ([]types.PackageInfo, error) {
 	var pkg *types.Package
 	pkgs := make(map[string]*types.Package)
 	pkgIDs := make(map[string]string)
@@ -300,11 +307,14 @@ func (a dpkgAnalyzer) parseDpkgStatus(filePath string, r io.Reader, digests map[
 		}
 
 		pkg = a.parseDpkgPkg(header)
-		if pkg != nil {
+		switch {
+		case pkg != nil:
 			pkg.Digest = digests[pkg.ID]
 			pkgs[pkg.ID] = pkg
 			pkgIDs[pkg.Name] = pkg.ID
-			conffiles[pkg.ID] = append(conffiles[pkg.ID], parseConffiles(scanner.Bytes())...)
+			conffiles.byPackage[pkg.ID] = append(conffiles.byPackage[pkg.ID], parseConffiles(scanner.Bytes())...)
+		case keepsConffilesAlone(header.Get("Status")) && !isThirdPartyPackage(header.Get("Maintainer")):
+			conffiles.removed = append(conffiles.removed, parseConffiles(scanner.Bytes())...)
 		}
 	}
 
@@ -352,6 +362,13 @@ func parseConffiles(entry []byte) []string {
 		}
 	}
 	return paths
+}
+
+// keepsConffilesAlone reports whether status, the Status field of a package,
+// leaves the package removed with its conffiles kept until a purge.
+func keepsConffilesAlone(status string) bool {
+	fields := strings.Fields(status)
+	return len(fields) == 3 && fields[2] == "config-files"
 }
 
 func (a dpkgAnalyzer) parseDpkgPkg(header textproto.MIMEHeader) *types.Package {
