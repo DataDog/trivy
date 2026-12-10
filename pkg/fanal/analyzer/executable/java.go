@@ -23,7 +23,7 @@ func init() {
 }
 
 const (
-	javaRuntimeVersion = 2
+	javaRuntimeVersion = 3
 
 	// maxReleaseSize bounds the release files the analyzer takes. Those
 	// of JDK builds hold 0.5 to 1.6 KB.
