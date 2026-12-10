@@ -35,6 +35,7 @@ func Test_javaRuntimeAnalyzer_PostAnalyze(t *testing.T) {
 		app("jdk8u514-b01/bin/java", "1.8.0_514-b01", "Eclipse Adoptium"),
 		app("jdk8u514-b01/jre/bin/java", "1.8.0_514-b01", "Eclipse Adoptium"),
 		app("amazon-corretto-8.514.01.1-linux-x64/bin/java", "1.8.0_514-b01", ""),
+		app("jdk1.8.0_151/bin/java", "1.8.0_151-b12", "Oracle Corporation"),
 	}
 
 	a, err := newJavaRuntimeAnalyzer(analyzer.AnalyzerOptions{})

@@ -23,7 +23,7 @@ func init() {
 }
 
 const (
-	javaRuntimeVersion = 3
+	javaRuntimeVersion = 4
 
 	// maxReleaseSize bounds the release files the analyzer takes. Those
 	// of JDK builds hold 0.5 to 1.6 KB.
@@ -72,8 +72,10 @@ func (a *javaRuntimeAnalyzer) PostAnalyze(ctx context.Context, input analyzer.Po
 	return result, nil
 }
 
-// implementor returns the IMPLEMENTOR of the release file of the Java home
-// of launcher: the directory above bin, or above jre in a JDK 8.
+// implementor returns the vendor that the release file of the Java home of
+// launcher names: the directory above bin, or above jre in a JDK 8. The
+// release files of Oracle JDK 8 carry BUILD_TYPE="commercial" in place of
+// an IMPLEMENTOR.
 func implementor(fsys fs.FS, launcher string) string {
 	home := path.Dir(path.Dir(launcher))
 	b, err := fs.ReadFile(fsys, path.Join(home, "release"))
@@ -83,10 +85,17 @@ func implementor(fsys fs.FS, launcher string) string {
 	if err != nil {
 		return ""
 	}
+	var buildType string
 	for line := range strings.Lines(string(b)) {
 		if v, ok := strings.CutPrefix(line, "IMPLEMENTOR="); ok {
 			return strings.Trim(strings.TrimSpace(v), `"`)
 		}
+		if v, ok := strings.CutPrefix(line, "BUILD_TYPE="); ok {
+			buildType = strings.Trim(strings.TrimSpace(v), `"`)
+		}
+	}
+	if buildType == "commercial" {
+		return "Oracle Corporation"
 	}
 	return ""
 }
