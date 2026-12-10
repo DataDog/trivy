@@ -41,7 +41,7 @@ func newDpkgAnalyzer(_ analyzer.AnalyzerOptions) (analyzer.PostAnalyzer, error) 
 }
 
 const (
-	analyzerVersion = 7
+	analyzerVersion = 8
 
 	statusFile    = "var/lib/dpkg/status"
 	statusDir     = "var/lib/dpkg/status.d/"
@@ -86,6 +86,7 @@ var (
 		"support@gitlab.com",   // GitLab
 		"contact@grafana.com",  // Grafana Labs
 		"@datadoghq.com",       // Datadog
+		"@splunk.com",          // Splunk (Universal Forwarder, Enterprise)
 
 		// Language runtimes (third-party repos)
 		"@nodesource.com",                 // NodeSource (Node.js)
