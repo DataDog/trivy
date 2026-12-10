@@ -48,6 +48,7 @@ import (
 	_ "github.com/aquasecurity/trivy/pkg/fanal/analyzer/pkg/dpkg"
 	_ "github.com/aquasecurity/trivy/pkg/fanal/analyzer/pkg/rpm"
 	_ "github.com/aquasecurity/trivy/pkg/fanal/analyzer/product/splunk"
+	_ "github.com/aquasecurity/trivy/pkg/fanal/analyzer/product/weblogic"
 	_ "github.com/aquasecurity/trivy/pkg/fanal/analyzer/rapidfort"
 	_ "github.com/aquasecurity/trivy/pkg/fanal/analyzer/repo/apk"
 )

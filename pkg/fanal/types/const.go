@@ -258,5 +258,6 @@ const (
 
 // Products detected from their install trees
 const (
-	Splunk LangType = "splunk"
+	Splunk   LangType = "splunk"
+	WebLogic LangType = "weblogic"
 )
