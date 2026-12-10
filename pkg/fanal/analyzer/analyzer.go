@@ -678,8 +678,9 @@ func (ag AnalyzerGroup) PostAnalyze(ctx context.Context, compositeFS *CompositeF
 var mergedUsrDirs = []string{"bin", "sbin", "lib", "lib32", "lib64", "libx32"}
 
 // MergedUsrPaths returns the path under usr of each of files that lies in a
-// directory a merged /usr links there. Package databases written before the
-// merge list /bin/ls, which the walk reaches as usr/bin/ls.
+// directory a merged /usr links there. Packages that ship files under /bin,
+// /sbin and /lib list them there, as the coreutils of Debian 12 lists /bin/ls,
+// and the walk of a merged root reaches them under usr.
 func MergedUsrPaths(files []string) []string {
 	var paths []string
 	for _, f := range files {
