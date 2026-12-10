@@ -1680,6 +1680,7 @@ func Test_dpkgAnalyzer_Analyze(t *testing.T) {
 					},
 				},
 				SystemInstalledFiles: []string{
+					"/etc/anacrontab",
 					"/etc/cron.d/.placeholder",
 					"/etc/cron.d/two words",
 					"/etc/cron.daily/standard",
