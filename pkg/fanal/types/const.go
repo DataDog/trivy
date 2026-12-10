@@ -255,3 +255,8 @@ const (
 	PhpExecutable    LangType = "php"
 	JavaExecutable   LangType = "java"
 )
+
+// Products detected from their install trees
+const (
+	Splunk LangType = "splunk"
+)

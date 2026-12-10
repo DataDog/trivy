@@ -115,6 +115,7 @@ const (
 	TypeExecutable  Type = "executable"
 	TypeJavaRuntime Type = "java-runtime"
 	TypeSBOM        Type = "sbom"
+	TypeSplunk      Type = "splunk"
 
 	// ============
 	// Image Config
