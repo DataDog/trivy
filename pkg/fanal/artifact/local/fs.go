@@ -290,7 +290,7 @@ func (a Artifact) analyzeWithTraversal(ctx context.Context, root, relativePath s
 		if cb := a.artifactOption.WalkerOption.ErrorCallback; cb != nil {
 			f, err := opener()
 			if errors.Is(err, fs.ErrPermission) {
-				_ = cb(filePath, err)
+				_ = cb(a.callbackPath(root, filePath), err)
 				return nil
 			}
 			if err == nil {
@@ -305,6 +305,17 @@ func (a Artifact) analyzeWithTraversal(ctx context.Context, root, relativePath s
 
 		return nil
 	})
+}
+
+// callbackPath returns filePath, relative to root, relative to the root of the
+// artifact instead, as the walker reports paths: "." when the artifact is a
+// file, which analyzeWithRootDir walks from its directory.
+func (a Artifact) callbackPath(root, filePath string) string {
+	rel, err := filepath.Rel(a.rootPath, filepath.Join(root, filePath))
+	if err != nil {
+		return filePath
+	}
+	return filepath.ToSlash(rel)
 }
 
 func (a Artifact) Clean(reference artifact.Reference) error {
