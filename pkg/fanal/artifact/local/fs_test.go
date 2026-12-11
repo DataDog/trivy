@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -22,6 +23,7 @@ import (
 	"github.com/aquasecurity/trivy/pkg/misconf"
 	trivytypes "github.com/aquasecurity/trivy/pkg/types"
 	"github.com/aquasecurity/trivy/pkg/uuid"
+	xio "github.com/aquasecurity/trivy/pkg/x/io"
 
 	_ "github.com/aquasecurity/trivy/pkg/fanal/analyzer/config/all"
 	_ "github.com/aquasecurity/trivy/pkg/fanal/analyzer/language/python/pip"
@@ -2707,6 +2709,62 @@ func TestArtifact_UnreadablePostAnalyzerFile(t *testing.T) {
 	_, err = a.Inspect(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, []string{"app/requirements.txt"}, errored)
+}
+
+// deniedWalker walks as walker.FS does, except that it cannot open the files
+// named name.
+type deniedWalker struct {
+	fs   *walker.FS
+	name string
+}
+
+func (w deniedWalker) Walk(ctx context.Context, root string, opt walker.Option, fn walker.WalkFunc) error {
+	return w.fs.Walk(ctx, root, opt, func(ctx context.Context, filePath string, info os.FileInfo, opener analyzer.Opener) error {
+		if filepath.Base(filepath.Join(root, filePath)) == w.name {
+			opener = func() (xio.ReadSeekCloserAt, error) {
+				return nil, &fs.PathError{Op: "open", Path: filePath, Err: syscall.EACCES}
+			}
+		}
+		return fn(ctx, filePath, info, opener)
+	})
+}
+
+// TestArtifact_UnreadablePostAnalyzerFileName checks the path of a post-analyzer
+// file the walk cannot open, relative to the root of the artifact, as the
+// walker gives it, for an artifact that is a directory and one that is a file.
+func TestArtifact_UnreadablePostAnalyzerFileName(t *testing.T) {
+	dir := t.TempDir()
+	requirements := filepath.Join(dir, "app", "requirements.txt")
+	require.NoError(t, os.MkdirAll(filepath.Dir(requirements), 0o755))
+	require.NoError(t, os.WriteFile(requirements, []byte("flask==2.0.0\n"), 0o644))
+
+	tests := []struct {
+		name string
+		root string
+		want []string
+	}{
+		{name: "directory", root: dir, want: []string{"app/requirements.txt"}},
+		{name: "file", root: requirements, want: []string{"."}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var errored []string
+			a, err := NewArtifact(tt.root, cache.NewMemoryCache(), deniedWalker{fs: walker.NewFS(), name: "requirements.txt"}, artifact.Option{
+				WalkerOption: walker.Option{
+					ErrorCallback: func(pathname string, err error) error {
+						assert.ErrorIs(t, err, fs.ErrPermission)
+						errored = append(errored, pathname)
+						return nil
+					},
+				},
+			})
+			require.NoError(t, err)
+
+			_, err = a.Inspect(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, errored)
+		})
+	}
 }
 
 func Test_sanitizeRemoteURL(t *testing.T) {
