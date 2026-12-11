@@ -1852,6 +1852,7 @@ func Test_isThirdPartyPackage(t *testing.T) {
 		{"third-party (Amazon Corretto)", "Amazon Corretto Team <corretto-team@amazon.com>", true},
 		{"third-party (BellSoft Liberica)", "BellSoft <info@bell-sw.com>", true},
 		{"third-party (Oracle JDK)", "jdk-download-help_ww <jdk-download-help_ww@oracle.com>", true},
+		{"third-party (Splunk)", "Splunk Inc. <info@splunk.com>", true},
 		{"official (Ubuntu)", "Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>", false},
 	}
 	for _, tt := range tests {
