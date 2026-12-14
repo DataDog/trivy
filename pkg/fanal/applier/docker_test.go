@@ -1825,6 +1825,32 @@ func TestApplyLayers(t *testing.T) {
 	}
 }
 
+// TestApplyLayersDuplicatePackageOrder checks that, of a package that two
+// databases list, the deduplication keeps the copy of the first database by
+// path, whatever the order in which the merge walks them.
+func TestApplyLayersDuplicatePackageOrder(t *testing.T) {
+	layer := types.BlobInfo{
+		SchemaVersion: 2,
+		OS:            types.OS{Family: "debian", Name: "12.5"},
+		PackageInfos: []types.PackageInfo{
+			{
+				FilePath: "var/lib/dpkg/status.d/foo",
+				Packages: []types.Package{{ID: "foo@1.0", Name: "foo", Version: "1.0", Maintainer: "status.d"}},
+			},
+			{
+				FilePath: "var/lib/dpkg/status",
+				Packages: []types.Package{{ID: "foo@1.0", Name: "foo", Version: "1.0", Maintainer: "status"}},
+			},
+		},
+	}
+	for range 20 {
+		got := applier.ApplyLayers([]types.BlobInfo{layer})
+		if assert.Len(t, got.Packages, 1) {
+			assert.Equal(t, "status", got.Packages[0].Maintainer)
+		}
+	}
+}
+
 // TestApplyLayersMultiArch checks that each architecture of a package keeps
 // its own installed files.
 func TestApplyLayersMultiArch(t *testing.T) {

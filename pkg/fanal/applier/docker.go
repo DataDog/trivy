@@ -220,11 +220,12 @@ func ApplyLayers(layers []ftypes.BlobInfo) ftypes.ArtifactDetail {
 		}
 	}
 
+	var pkgInfos []ftypes.PackageInfo
 	// nolint
 	_ = nestedMap.Walk(func(keys []string, value any) error {
 		switch v := value.(type) {
 		case ftypes.PackageInfo:
-			mergedLayer.Packages = append(mergedLayer.Packages, v.Packages...)
+			pkgInfos = append(pkgInfos, v)
 		case ftypes.Application:
 			mergedLayer.Applications = append(mergedLayer.Applications, v)
 		case ftypes.Misconfiguration:
@@ -238,6 +239,16 @@ func ApplyLayers(layers []ftypes.BlobInfo) ftypes.ArtifactDetail {
 		}
 		return nil
 	})
+
+	// The walk ranges over maps, so the package databases are taken in the order of
+	// their paths, for the deduplication below to keep the same copy of a package that
+	// two databases list, as var/lib/dpkg/status and status.d can, from scan to scan.
+	slices.SortFunc(pkgInfos, func(a, b ftypes.PackageInfo) int {
+		return cmp.Compare(a.FilePath, b.FilePath)
+	})
+	for _, info := range pkgInfos {
+		mergedLayer.Packages = append(mergedLayer.Packages, info.Packages...)
+	}
 
 	// A key file states nothing about where the other half of the pair was found, so the
 	// two are linked here, once every layer has been applied.
