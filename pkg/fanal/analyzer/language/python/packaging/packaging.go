@@ -27,11 +27,12 @@ func init() {
 	analyzer.RegisterPostAnalyzer(analyzer.TypePythonPkg, newPackagingAnalyzer)
 }
 
-const version = 3
+const version = 4
 
-func newPackagingAnalyzer(_ analyzer.AnalyzerOptions) (analyzer.PostAnalyzer, error) {
+func newPackagingAnalyzer(opts analyzer.AnalyzerOptions) (analyzer.PostAnalyzer, error) {
 	return &packagingAnalyzer{
-		pkgParser: packaging.NewParser(),
+		pkgParser:  packaging.NewParser(),
+		wheelFiles: opts.PackageFiles,
 	}, nil
 }
 
@@ -53,6 +54,9 @@ var (
 
 type packagingAnalyzer struct {
 	pkgParser language.Parser
+
+	// wheelFiles lists the files that the RECORD of each wheel gives.
+	wheelFiles bool
 }
 
 // PostAnalyze analyzes egg and wheel files.
@@ -78,9 +82,11 @@ func (a packagingAnalyzer) PostAnalyze(ctx context.Context, input analyzer.PostA
 		}
 
 		dropLicenseFiles(app)
-		if files := recordedFiles(input.FS, filePath); files != nil {
-			for i := range app.Packages {
-				app.Packages[i].InstalledFiles = files
+		if a.wheelFiles {
+			if files := recordedFiles(input.FS, filePath); files != nil {
+				for i := range app.Packages {
+					app.Packages[i].InstalledFiles = files
+				}
 			}
 		}
 		apps = append(apps, *app)
@@ -164,7 +170,8 @@ func (a packagingAnalyzer) parse(ctx context.Context, filePath string, r xio.Rea
 }
 
 func (a packagingAnalyzer) Required(filePath string, _ os.FileInfo) bool {
-	return strings.HasSuffix(filePath, ".dist-info/METADATA") || strings.HasSuffix(filePath, ".dist-info/RECORD") ||
+	return strings.HasSuffix(filePath, ".dist-info/METADATA") ||
+		a.wheelFiles && strings.HasSuffix(filePath, ".dist-info/RECORD") ||
 		isEggFile(filePath)
 }
 

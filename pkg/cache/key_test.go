@@ -285,3 +285,17 @@ func TestCalcKey(t *testing.T) {
 		})
 	}
 }
+
+// TestCalcKeyPackageFiles checks that the PackageFiles option, which changes what
+// the analyzers report, changes the key when set, and keeps the key of the
+// other options when unset.
+func TestCalcKeyPackageFiles(t *testing.T) {
+	versions := analyzer.Versions{Analyzers: map[string]int{"dpkg": 11}}
+	key := func(packageFiles bool) string {
+		k, err := CalcKey("sha256:5c534be56eca62e756ef2ef51523feda0f19cd7c15bb0c015e3d6e3ae090bf6e", 1, versions, nil, artifact.Option{PackageFiles: packageFiles})
+		require.NoError(t, err)
+		return k
+	}
+	assert.Equal(t, "sha256:a4309c9846c90f43db0cf7de9e2b7e0fb193ce45f2cf8aba409671a69bc2837b", key(false))
+	assert.NotEqual(t, key(false), key(true))
+}

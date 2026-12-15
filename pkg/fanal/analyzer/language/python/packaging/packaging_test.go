@@ -1,6 +1,7 @@
 package packaging
 
 import (
+	"fmt"
 	"os"
 	"testing"
 
@@ -153,7 +154,7 @@ func Test_packagingAnalyzer_Analyze(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 
-			a, err := newPackagingAnalyzer(analyzer.AnalyzerOptions{})
+			a, err := newPackagingAnalyzer(analyzer.AnalyzerOptions{PackageFiles: true})
 			require.NoError(t, err)
 			got, err := a.PostAnalyze(t.Context(), analyzer.PostAnalysisInput{
 				FS: os.DirFS(tt.dir),
@@ -175,9 +176,10 @@ func Test_packagingAnalyzer_Analyze(t *testing.T) {
 
 func Test_packagingAnalyzer_Required(t *testing.T) {
 	tests := []struct {
-		name     string
-		filePath string
-		want     bool
+		name       string
+		filePath   string
+		wheelFiles bool
+		want       bool
 	}{
 		{
 			name:     "egg",
@@ -205,9 +207,15 @@ func Test_packagingAnalyzer_Required(t *testing.T) {
 			want:     true,
 		},
 		{
-			name:     "wheel RECORD",
+			name:       "wheel RECORD",
+			filePath:   "python3.8/site-packages/wrapt-1.12.1.dist-info/RECORD",
+			wheelFiles: true,
+			want:       true,
+		},
+		{
+			name:     "wheel RECORD without PackageFiles",
 			filePath: "python3.8/site-packages/wrapt-1.12.1.dist-info/RECORD",
-			want:     true,
+			want:     false,
 		},
 		{
 			name:     "wheel WHEEL",
@@ -232,9 +240,27 @@ func Test_packagingAnalyzer_Required(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			a := packagingAnalyzer{}
+			a := packagingAnalyzer{wheelFiles: tt.wheelFiles}
 			got := a.Required(tt.filePath, nil)
 			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// Test_packagingAnalyzer_wheelFiles checks that a wheel lists the files of its
+// RECORD only with the PackageFiles option.
+func Test_packagingAnalyzer_wheelFiles(t *testing.T) {
+	for _, packageFiles := range []bool{false, true} {
+		t.Run(fmt.Sprintf("PackageFiles=%v", packageFiles), func(t *testing.T) {
+			a, err := newPackagingAnalyzer(analyzer.AnalyzerOptions{PackageFiles: packageFiles})
+			require.NoError(t, err)
+			got, err := a.PostAnalyze(t.Context(), analyzer.PostAnalysisInput{
+				FS: os.DirFS("testdata/record-dist"),
+			})
+			require.NoError(t, err)
+			require.Len(t, got.Applications, 1)
+			require.Len(t, got.Applications[0].Packages, 1)
+			assert.Equal(t, packageFiles, len(got.Applications[0].Packages[0].InstalledFiles) > 0)
 		})
 	}
 }

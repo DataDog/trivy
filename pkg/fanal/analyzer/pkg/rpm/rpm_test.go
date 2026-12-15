@@ -2,7 +2,9 @@ package rpm
 
 import (
 	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"testing"
 	"testing/fstest"
@@ -371,6 +373,7 @@ func Test_rpmPkgAnalyzer_listPkgs(t *testing.T) {
 			}
 
 			a := newRPMPkgAnalyzer()
+			a.thirdPartyFiles = true
 			gotPkgs, gotFiles, err := a.listPkgs(t.Context(), m)
 			if tt.wantErr != "" {
 				assert.ErrorContains(t, err, tt.wantErr)
@@ -411,4 +414,77 @@ func Test_rpmPkgAnalyzer_Required(t *testing.T) {
 		})
 	}
 	assert.Equal(t, lo.Uniq(a.StaticPaths()), a.StaticPaths(), "static paths listed twice")
+}
+
+// Test_rpmPkgAnalyzer_thirdPartyFiles checks that a third-party package lists
+// its installed files only with the PackageFiles option, and a vendor package in
+// both cases. The files of the vendor package alone go into
+// SystemInstalledFiles.
+func Test_rpmPkgAnalyzer_thirdPartyFiles(t *testing.T) {
+	m := &mockRPMDB{packages: []*rpmdb.PackageInfo{
+		{
+			Name:       "glibc",
+			Version:    "2.17",
+			Release:    "307.el7.1",
+			Arch:       "x86_64",
+			SourceRpm:  "glibc-2.17-307.el7.1.src.rpm",
+			DirNames:   []string{"/lib64/"},
+			DirIndexes: []int32{0},
+			BaseNames:  []string{"libm-2.27.so"},
+			Vendor:     "Red Hat",
+		},
+		{
+			Name:       "datadog-agent",
+			Version:    "7.86.0",
+			Release:    "1",
+			Arch:       "x86_64",
+			SourceRpm:  "datadog-agent-7.86.0-1.src.rpm",
+			DirNames:   []string{"/opt/datadog-agent/bin/agent/"},
+			DirIndexes: []int32{0},
+			BaseNames:  []string{"agent"},
+			Vendor:     "Datadog <package@datadoghq.com>",
+		},
+	}}
+	for _, packageFiles := range []bool{false, true} {
+		t.Run(fmt.Sprintf("PackageFiles=%v", packageFiles), func(t *testing.T) {
+			pa, err := newRPMPostAnalyzer(analyzer.AnalyzerOptions{PackageFiles: packageFiles})
+			require.NoError(t, err)
+			pkgs, files, err := pa.(*rpmPkgAnalyzer).listPkgs(t.Context(), m)
+			require.NoError(t, err)
+			require.Len(t, pkgs, 2)
+			assert.Equal(t, []string{"/lib64/libm-2.27.so"}, pkgs[0].InstalledFiles)
+			assert.Equal(t, packageFiles, len(pkgs[1].InstalledFiles) > 0)
+			assert.Equal(t, []string{"/lib64/libm-2.27.so"}, files)
+		})
+	}
+}
+
+// Test_rpmPkgAnalyzer_registeredPackageFiles checks that the rpm analyzer the
+// registry builds takes the PackageFiles option.
+func Test_rpmPkgAnalyzer_registeredPackageFiles(t *testing.T) {
+	db, err := filepath.Abs("testdata/valid")
+	require.NoError(t, err)
+	vendors := osVendors
+	osVendors = nil // the CentOS packages of testdata/valid count as third-party
+	t.Cleanup(func() { osVendors = vendors })
+	for _, packageFiles := range []bool{false, true} {
+		t.Run(fmt.Sprintf("PackageFiles=%v", packageFiles), func(t *testing.T) {
+			ag, err := analyzer.NewAnalyzerGroup(analyzer.AnalyzerOptions{PackageFiles: packageFiles})
+			require.NoError(t, err)
+			cfs, err := analyzer.NewCompositeFS()
+			require.NoError(t, err)
+			t.Cleanup(func() { cfs.Cleanup() })
+			require.NoError(t, cfs.CreateLink([]analyzer.Type{analyzer.TypeRpm}, "", "var/lib/rpm/Packages", db))
+			result := analyzer.NewAnalysisResult()
+			require.NoError(t, ag.PostAnalyze(t.Context(), cfs, result, analyzer.AnalysisOptions{}))
+			require.NotEmpty(t, result.PackageInfos)
+			listed := false
+			for _, info := range result.PackageInfos {
+				for _, pkg := range info.Packages {
+					listed = listed || len(pkg.InstalledFiles) > 0
+				}
+			}
+			assert.Equal(t, packageFiles, listed)
+		})
+	}
 }

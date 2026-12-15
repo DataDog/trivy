@@ -65,6 +65,12 @@ type AnalyzerOptions struct {
 	// that deferring a file costs a link: an image layer or a VM disk would
 	// copy each one aside. Unset, they run during the walk, as upstream does.
 	DeferApplicationAnalyzers bool
+
+	// PackageFiles lists the installed files of third-party dpkg and rpm
+	// packages and of Python wheels, which name the package that owns a file
+	// whose usage is recorded. Unset, dpkg and rpm list the files of official
+	// packages alone, as upstream does.
+	PackageFiles bool
 }
 
 type SecretScannerOption struct {

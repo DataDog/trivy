@@ -34,6 +34,7 @@ func CalcKey(id string, artifactVersion int, analyzerVersions analyzer.Versions,
 		OnlyDirs          []string
 		FilePatterns      []string                `json:",omitempty"`
 		DetectionPriority types.DetectionPriority `json:",omitempty"`
+		PackageFiles      bool                    `json:",omitempty"`
 	}{
 		id,
 		artifactVersion,
@@ -44,6 +45,7 @@ func CalcKey(id string, artifactVersion int, analyzerVersions analyzer.Versions,
 		artifactOpt.WalkerOption.OnlyDirs,
 		artifactOpt.FilePatterns,
 		artifactOpt.DetectionPriority,
+		artifactOpt.PackageFiles,
 	}
 
 	if err := json.NewEncoder(h).Encode(keyBase); err != nil {
