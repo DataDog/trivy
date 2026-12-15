@@ -52,11 +52,7 @@ func New(opts Options) (Cache, func(), error) {
 	log.Debug("Initializing scan cache...", log.String("type", string(t)))
 	switch t {
 	case TypeRedis:
-		redisCache, err := NewRedisCache(opts.Backend, opts.RedisCACert, opts.RedisCert, opts.RedisKey, opts.RedisTLS, opts.TTL)
-		if err != nil {
-			return nil, cleanup, xerrors.Errorf("unable to initialize redis cache: %w", err)
-		}
-		cache = redisCache
+		return nil, cleanup, xerrors.New("Redis cache not implemented")
 	case TypeFS:
 		// standalone mode
 		fsCache, err := NewFSCache(opts.CacheDir)

@@ -42,8 +42,8 @@ type repoTestArgs struct {
 //
 // NOTE: This test CAN update golden files with the -update flag.
 // This is the canonical source for repository/filesystem scanning golden files.
-// Golden files generated here may be shared with other tests like TestRepositoryWithOverride,
-// TestConfiguration, and TestClientServerWithRedis (when scanning repositories).
+// Golden files generated here may be shared with other tests like TestRepositoryWithOverride
+// and TestConfiguration (when scanning repositories).
 func TestRepository(t *testing.T) {
 	t.Setenv("NUGET_PACKAGES", t.TempDir())
 	tests := []struct {

@@ -19,7 +19,7 @@ import (
 // NOTE: This test CAN update golden files with the -update flag.
 // This is the canonical source for container image scanning golden files.
 // Golden files generated here may be shared with other tests like TestClientServer,
-// TestDockerEngine, TestRegistry, and TestClientServerWithRedis (when scanning images).
+// TestDockerEngine, and TestRegistry (when scanning images).
 func TestTar(t *testing.T) {
 	type args struct {
 		IgnoreUnfixed     bool
