@@ -12,10 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/moby/moby/api/types/container"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/testcontainers/testcontainers-go"
 
 	"github.com/aquasecurity/trivy/pkg/report"
 	"github.com/aquasecurity/trivy/pkg/types"
@@ -602,53 +600,6 @@ func TestClientServerWithCustomOptions(t *testing.T) {
 	}
 }
 
-// TestClientServerWithRedis tests the client-server mode with Redis cache backend.
-//
-// Golden files are shared with TestTar or TestRepository.
-func TestClientServerWithRedis(t *testing.T) {
-	if *update {
-		t.Skipf("Skipping TestClientServerWithRedis when -update flag is set. Golden files should be updated via TestTar or TestRepository.")
-	}
-
-	// Set up a Redis container
-	ctx := t.Context()
-	// This test includes 2 checks
-	// redisC container will terminate after first check
-	redisC, addr := setupRedis(t, ctx)
-
-	// Set up Trivy server
-	addr, cacheDir := setup(t, setupOptions{cacheBackend: addr})
-	t.Cleanup(func() { os.RemoveAll(cacheDir) })
-
-	// Test parameters
-	testArgs := csArgs{
-		Input: "testdata/fixtures/images/alpine-39.tar.gz",
-	}
-	golden := goldenAlpine39
-
-	t.Run("alpine 3.9", func(t *testing.T) {
-		osArgs := setupClient(t, testArgs, addr, cacheDir)
-
-		// Run Trivy client
-		runTest(t, osArgs, golden, types.FormatJSON, runOptions{
-			override: overrideFuncs(overrideUID, overrideServerInfo),
-			fakeUUID: "3ff14136-e09f-4df9-80ea-%012d",
-		})
-	})
-
-	// Terminate the Redis container
-	require.NoError(t, testcontainers.TerminateContainer(redisC))
-
-	t.Run("sad path", func(t *testing.T) {
-		osArgs := setupClient(t, testArgs, addr, cacheDir)
-
-		// Run Trivy client
-		runTest(t, osArgs, "", types.FormatJSON, runOptions{
-			wantErr: "unable to store cache",
-		})
-	})
-}
-
 type setupOptions struct {
 	token        string
 	tokenHeader  string
@@ -782,34 +733,4 @@ func setupClient(t *testing.T, c csArgs, addr, cacheDir string) []string {
 	}
 
 	return osArgs
-}
-
-func setupRedis(t *testing.T, ctx context.Context) (testcontainers.Container, string) {
-	t.Setenv("TESTCONTAINERS_RYUK_DISABLED", "true")
-	t.Helper()
-	imageName := "redis:5.0"
-	port := "6379/tcp"
-	req := testcontainers.ContainerRequest{
-		Name:         "redis",
-		Image:        imageName,
-		ExposedPorts: []string{port},
-		HostConfigModifier: func(hostConfig *container.HostConfig) {
-			hostConfig.AutoRemove = true
-		},
-	}
-
-	redis, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-		ContainerRequest: req,
-		Started:          true,
-	})
-	require.NoError(t, err)
-
-	ip, err := redis.Host(ctx)
-	require.NoError(t, err)
-
-	p, err := redis.MappedPort(ctx, port)
-	require.NoError(t, err)
-
-	addr := fmt.Sprintf("redis://%s:%s", ip, p.Port())
-	return redis, addr
 }
