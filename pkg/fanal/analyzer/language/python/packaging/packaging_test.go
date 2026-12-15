@@ -153,7 +153,7 @@ func Test_packagingAnalyzer_Analyze(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 
-			a, err := newPackagingAnalyzer(analyzer.AnalyzerOptions{})
+			a, err := newPackagingAnalyzer(analyzer.AnalyzerOptions{PackageFiles: true})
 			require.NoError(t, err)
 			got, err := a.PostAnalyze(t.Context(), analyzer.PostAnalysisInput{
 				FS: os.DirFS(tt.dir),
@@ -236,5 +236,21 @@ func Test_packagingAnalyzer_Required(t *testing.T) {
 			got := a.Required(tt.filePath, nil)
 			assert.Equal(t, tt.want, got)
 		})
+	}
+}
+
+// Test_packagingAnalyzer_wheelFiles checks that a wheel lists the files of its
+// RECORD only with the PackageFiles option.
+func Test_packagingAnalyzer_wheelFiles(t *testing.T) {
+	for _, packageFiles := range []bool{false, true} {
+		a, err := newPackagingAnalyzer(analyzer.AnalyzerOptions{PackageFiles: packageFiles})
+		require.NoError(t, err)
+		got, err := a.PostAnalyze(t.Context(), analyzer.PostAnalysisInput{
+			FS: os.DirFS("testdata/record-dist"),
+		})
+		require.NoError(t, err)
+		require.Len(t, got.Applications, 1)
+		require.Len(t, got.Applications[0].Packages, 1)
+		assert.Equal(t, packageFiles, len(got.Applications[0].Packages[0].InstalledFiles) > 0, "packageFiles=%v", packageFiles)
 	}
 }

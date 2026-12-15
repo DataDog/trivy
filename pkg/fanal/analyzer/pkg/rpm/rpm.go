@@ -23,8 +23,10 @@ import (
 )
 
 func init() {
-	analyzer.RegisterPostAnalyzer(analyzer.TypeRpm, func(analyzer.AnalyzerOptions) (analyzer.PostAnalyzer, error) {
-		return newRPMPkgAnalyzer(), nil
+	analyzer.RegisterPostAnalyzer(analyzer.TypeRpm, func(opts analyzer.AnalyzerOptions) (analyzer.PostAnalyzer, error) {
+		a := newRPMPkgAnalyzer()
+		a.thirdPartyFiles = opts.PackageFiles
+		return a, nil
 	})
 }
 
@@ -80,7 +82,10 @@ var osVendors = []string{
 	"Rocky",                 // Rocky Linux
 }
 
-type rpmPkgAnalyzer struct{}
+type rpmPkgAnalyzer struct {
+	// thirdPartyFiles lists the installed files of third-party packages too.
+	thirdPartyFiles bool
+}
 
 func newRPMPkgAnalyzer() *rpmPkgAnalyzer {
 	return &rpmPkgAnalyzer{}
@@ -177,10 +182,11 @@ func (a rpmPkgAnalyzer) listPkgs(ctx context.Context, db RPMDB) (types.Packages,
 			}
 		}
 
-		// Every package lists its files. The files of vendor packages alone
-		// go into SystemInstalledFiles, which the application analyzers
-		// skip: a third-party package can install language packages that
-		// they must still report.
+		// Vendor packages list their files, and third-party packages too with
+		// the PackageFiles option. The files of vendor packages alone go into
+		// SystemInstalledFiles, which the application analyzers skip: a
+		// third-party package can install language packages that they must
+		// still report.
 		vendor := packageProvidedByVendor(pkg)
 		repo := types.PackageRepository{
 			Class: types.RepositoryClassThirdParty,
@@ -188,13 +194,16 @@ func (a rpmPkgAnalyzer) listPkgs(ctx context.Context, db RPMDB) (types.Packages,
 		if vendor {
 			repo.Class = types.RepositoryClassOfficial
 		}
-		files, err := pkg.InstalledFileNames()
-		if err != nil && vendor {
-			return nil, nil, xerrors.Errorf("unable to get installed files: %w", err)
-		} else if err != nil {
-			log.DebugContext(ctx, "Unable to get the installed files of a third-party package",
-				log.String("name", pkg.Name), log.Err(err))
-			files = nil
+		var files []string
+		if vendor || a.thirdPartyFiles {
+			files, err = pkg.InstalledFileNames()
+			if err != nil && vendor {
+				return nil, nil, xerrors.Errorf("unable to get installed files: %w", err)
+			} else if err != nil {
+				log.DebugContext(ctx, "Unable to get the installed files of a third-party package",
+					log.String("name", pkg.Name), log.Err(err))
+				files = nil
+			}
 		}
 		for i, file := range files {
 			files[i] = filepath.ToSlash(file)

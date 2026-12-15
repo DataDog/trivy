@@ -39,6 +39,9 @@ type Option struct {
 	AnalyzerTimeout     time.Duration
 	PostAnalyzerTimeout time.Duration
 
+	// PackageFiles sets analyzer.AnalyzerOptions.PackageFiles.
+	PackageFiles bool
+
 	// MavenMirrors maps a Maven repository URL to an ordered list of fallback mirror URLs.
 	MavenMirrors map[string][]string
 
@@ -71,6 +74,7 @@ func (o *Option) AnalyzerOptions() analyzer.AnalyzerOptions {
 		MisconfScannerOption: o.MisconfScannerOption,
 		SecretScannerOption:  o.SecretScannerOption,
 		LicenseScannerOption: o.LicenseScannerOption,
+		PackageFiles:         o.PackageFiles,
 	}
 }
 

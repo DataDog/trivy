@@ -371,6 +371,7 @@ func Test_rpmPkgAnalyzer_listPkgs(t *testing.T) {
 			}
 
 			a := newRPMPkgAnalyzer()
+			a.thirdPartyFiles = true
 			gotPkgs, gotFiles, err := a.listPkgs(t.Context(), m)
 			if tt.wantErr != "" {
 				assert.ErrorContains(t, err, tt.wantErr)
@@ -411,4 +412,30 @@ func Test_rpmPkgAnalyzer_Required(t *testing.T) {
 		})
 	}
 	assert.Equal(t, lo.Uniq(a.StaticPaths()), a.StaticPaths(), "static paths listed twice")
+}
+
+// Test_rpmPkgAnalyzer_thirdPartyFiles checks that a third-party package lists
+// its installed files only with the PackageFiles option, and that they stay out
+// of SystemInstalledFiles in both cases.
+func Test_rpmPkgAnalyzer_thirdPartyFiles(t *testing.T) {
+	m := &mockRPMDB{packages: []*rpmdb.PackageInfo{{
+		Name:       "datadog-agent",
+		Version:    "7.86.0",
+		Release:    "1",
+		Arch:       "x86_64",
+		SourceRpm:  "datadog-agent-7.86.0-1.src.rpm",
+		DirNames:   []string{"/opt/datadog-agent/bin/agent/"},
+		DirIndexes: []int32{0},
+		BaseNames:  []string{"agent"},
+		Vendor:     "Datadog <package@datadoghq.com>",
+	}}}
+	for _, thirdPartyFiles := range []bool{false, true} {
+		a := newRPMPkgAnalyzer()
+		a.thirdPartyFiles = thirdPartyFiles
+		pkgs, files, err := a.listPkgs(t.Context(), m)
+		require.NoError(t, err)
+		require.Len(t, pkgs, 1)
+		assert.Equal(t, thirdPartyFiles, len(pkgs[0].InstalledFiles) > 0, "thirdPartyFiles=%v", thirdPartyFiles)
+		assert.Empty(t, files, "thirdPartyFiles=%v", thirdPartyFiles)
+	}
 }

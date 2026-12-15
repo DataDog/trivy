@@ -33,11 +33,15 @@ func init() {
 
 type dpkgAnalyzer struct {
 	logger *log.Logger
+
+	// thirdPartyFiles lists the installed files of third-party packages too.
+	thirdPartyFiles bool
 }
 
-func newDpkgAnalyzer(_ analyzer.AnalyzerOptions) (analyzer.PostAnalyzer, error) {
+func newDpkgAnalyzer(opts analyzer.AnalyzerOptions) (analyzer.PostAnalyzer, error) {
 	return &dpkgAnalyzer{
-		logger: log.WithPrefix("dpkg"),
+		logger:          log.WithPrefix("dpkg"),
+		thirdPartyFiles: opts.PackageFiles,
 	}, nil
 }
 
@@ -192,19 +196,22 @@ func (a dpkgAnalyzer) PostAnalyze(ctx context.Context, input analyzer.PostAnalys
 		return nil, xerrors.Errorf("dpkg walk error: %w", err)
 	}
 
-	// Map packages to their respective files. The files of third-party
-	// packages stay out of SystemInstalledFiles, so that the application
-	// analyzers still report the language packages (npm, pip, etc.) those
-	// packages install.
+	// Map packages to their respective files, those of third-party packages
+	// only with the PackageFiles option. The files of third-party packages stay
+	// out of SystemInstalledFiles, so that the application analyzers still
+	// report the language packages (npm, pip, etc.) those packages install.
 	for i, pkgInfo := range packageInfos {
 		for j, pkg := range pkgInfo.Packages {
 			installedFiles, found := packageFiles[pkg.Name]
 			if !found {
 				installedFiles = packageFiles[pkg.Name+":"+pkg.Arch]
 			}
-			packageInfos[i].Packages[j].InstalledFiles = installedFiles
+			thirdParty := isThirdPartyPackage(pkg.Maintainer)
+			if !thirdParty || a.thirdPartyFiles {
+				packageInfos[i].Packages[j].InstalledFiles = installedFiles
+			}
 
-			if isThirdPartyPackage(pkg.Maintainer) {
+			if thirdParty {
 				a.logger.Debug("Third-party package detected",
 					log.String("package", pkg.Name),
 					log.String("maintainer", pkg.Maintainer))

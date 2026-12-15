@@ -1819,7 +1819,7 @@ func Test_dpkgAnalyzer_Analyze(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			a, err := newDpkgAnalyzer(analyzer.AnalyzerOptions{})
+			a, err := newDpkgAnalyzer(analyzer.AnalyzerOptions{PackageFiles: true})
 			require.NoError(t, err)
 
 			fsys := testutil.TxtarToFS(t, tt.txtar)
@@ -1911,5 +1911,27 @@ func Test_dpkgAnalyzer_Required(t *testing.T) {
 			got := a.Required(tt.filePath, nil)
 			assert.Equal(t, tt.want, got)
 		})
+	}
+}
+
+// Test_dpkgAnalyzer_thirdPartyFiles checks that a third-party package lists its
+// installed files only with the PackageFiles option, and an official one in
+// both cases.
+func Test_dpkgAnalyzer_thirdPartyFiles(t *testing.T) {
+	for _, packageFiles := range []bool{false, true} {
+		a, err := newDpkgAnalyzer(analyzer.AnalyzerOptions{PackageFiles: packageFiles})
+		require.NoError(t, err)
+		got, err := a.PostAnalyze(t.Context(), analyzer.PostAnalysisInput{
+			FS: testutil.TxtarToFS(t, "testdata/third-party.txtar"),
+		})
+		require.NoError(t, err)
+
+		files := map[string][]string{}
+		for _, pkg := range got.PackageInfos[0].Packages {
+			files[pkg.Name] = pkg.InstalledFiles
+		}
+		assert.Equal(t, []string{"/usr/bin/apt"}, files["apt"], "packageFiles=%v", packageFiles)
+		assert.Equal(t, packageFiles, len(files["docker-ce"]) > 0, "packageFiles=%v", packageFiles)
+		assert.Equal(t, []string{"/usr/bin/apt"}, got.SystemInstalledFiles, "packageFiles=%v", packageFiles)
 	}
 }

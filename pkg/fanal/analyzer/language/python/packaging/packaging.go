@@ -29,9 +29,10 @@ func init() {
 
 const version = 3
 
-func newPackagingAnalyzer(_ analyzer.AnalyzerOptions) (analyzer.PostAnalyzer, error) {
+func newPackagingAnalyzer(opts analyzer.AnalyzerOptions) (analyzer.PostAnalyzer, error) {
 	return &packagingAnalyzer{
-		pkgParser: packaging.NewParser(),
+		pkgParser:  packaging.NewParser(),
+		wheelFiles: opts.PackageFiles,
 	}, nil
 }
 
@@ -53,6 +54,9 @@ var (
 
 type packagingAnalyzer struct {
 	pkgParser language.Parser
+
+	// wheelFiles lists the files that the RECORD of each wheel gives.
+	wheelFiles bool
 }
 
 // PostAnalyze analyzes egg and wheel files.
@@ -78,9 +82,11 @@ func (a packagingAnalyzer) PostAnalyze(ctx context.Context, input analyzer.PostA
 		}
 
 		dropLicenseFiles(app)
-		if files := recordedFiles(input.FS, filePath); files != nil {
-			for i := range app.Packages {
-				app.Packages[i].InstalledFiles = files
+		if a.wheelFiles {
+			if files := recordedFiles(input.FS, filePath); files != nil {
+				for i := range app.Packages {
+					app.Packages[i].InstalledFiles = files
+				}
 			}
 		}
 		apps = append(apps, *app)
