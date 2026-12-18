@@ -1204,7 +1204,9 @@ func TestParse_nestedArchive(t *testing.T) {
 
 			var tempFiles int
 			c := notFoundClient{onCall: func() {
-				des, err := os.ReadDir(xos.TempDir())
+				dir, err := xos.TempDir()
+				require.NoError(t, err)
+				des, err := os.ReadDir(dir)
 				require.NoError(t, err)
 				tempFiles = max(tempFiles, len(des))
 			}}
